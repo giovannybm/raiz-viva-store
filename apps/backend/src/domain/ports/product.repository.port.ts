@@ -15,4 +15,5 @@ export interface ProductRepositoryPort {
   findAll(filter?: ProductListFilter): Promise<ProductDto[]>;
   findById(id: string): Promise<ProductDto | null>;
   findBySlug(slug: string): Promise<ProductDto | null>;
+  findManyByIds(ids: string[]): Promise<ProductDto[]>;
 }

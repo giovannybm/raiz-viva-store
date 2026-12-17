@@ -67,4 +67,14 @@ export class PrismaProductRepository implements ProductRepositoryPort {
     });
     return record ? mapPrismaProductToDto(record) : null;
   }
+
+  async findManyByIds(ids: string[]): Promise<ProductDto[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    const records = await this.prisma.product.findMany({
+      where: { id: { in: ids } },
+    });
+    return records.map(mapPrismaProductToDto);
+  }
 }
