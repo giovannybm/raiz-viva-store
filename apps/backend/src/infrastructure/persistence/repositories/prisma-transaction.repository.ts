@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { CheckoutResultDto } from '@raiz-viva/shared';
-import { TransactionNotFoundError } from '../../../domain/errors/domain.error';
+import { PaymentGatewayUnavailableError, TransactionNotFoundError } from '../../../domain/errors/domain.error';
 import type {
   CreatePendingTransactionInput,
   MarkTerminalNonApprovedInput,
@@ -69,7 +69,8 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
   ): Promise<CheckoutResultDto> {
     try {
       const record = await this.prisma.transaction.update({
-        where: { id },
+        // Once claimed, a gateway ID cannot be replaced by another writer.
+        where: { id, OR: [{ gatewayTransactionId: null }, { gatewayTransactionId }] },
         data: { gatewayTransactionId },
         include: TRANSACTION_DETAILS_INCLUDE,
       });
@@ -79,7 +80,11 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2025'
       ) {
-        throw this.notFound(id);
+        if (!await this.findByIdWithDetails(id)) throw this.notFound(id);
+        throw new PaymentGatewayUnavailableError();
+      }
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new PaymentGatewayUnavailableError();
       }
       throw error;
     }

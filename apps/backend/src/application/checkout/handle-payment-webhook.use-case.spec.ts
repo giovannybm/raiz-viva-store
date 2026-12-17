@@ -144,6 +144,18 @@ describe('HandlePaymentWebhookUseCase', () => {
     expect(repo.attachGatewayTransactionId).toHaveBeenCalledWith(id, gatewayId);
   });
 
+  it('corroborates a nonstandard signed layout before settling', async () => {
+    const { webhook, repo, getter, settle } = setup();
+    const payload = event();
+    const signed = String(payload.data.transaction.amount_in_cents) + payload.timestamp;
+    payload.data.transaction.amount_in_cents = Number(signed.slice(0, -9));
+    payload.timestamp = Number(signed.slice(-9));
+    repo.findByGatewayTransactionId.mockResolvedValue({ ...pending, totalAmountCents: payload.data.transaction.amount_in_cents });
+    expect(await webhook.execute(payload)).toEqual(ack);
+    expect(getter).toHaveBeenCalledWith(gatewayId);
+    expect(settle.execute).not.toHaveBeenCalled();
+  });
+
   it('acknowledges a late duplicate without a second settlement call once terminal', async () => {
     const { webhook, repo, settle } = setup();
     repo.findByGatewayTransactionId.mockResolvedValueOnce(pending).mockResolvedValueOnce(approved);
