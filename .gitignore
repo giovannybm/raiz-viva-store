@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+
+# Environment files
+.env
+.env.local
+apps/backend/.env
+apps/frontend/.env
+
+# Prisma generated client
+apps/backend/src/generated/prisma/
+
+# Test coverage
+coverage/
+
+# OS artifacts
+.DS_Store
