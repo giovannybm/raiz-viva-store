@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BASE_FEE_CENTS,
   FREE_SHIPPING_THRESHOLD_CENTS,
@@ -105,6 +105,45 @@ describe('cart-persistence', () => {
       ]),
     );
     expect(loadPersistedCart()).toEqual([{ productId: 'prod-1', quantity: 2 }]);
+  });
+
+  it('merges duplicate productId entries on loadPersistedCart and handles non-array JSON', () => {
+    window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify({ productId: 'prod-1' }));
+    expect(loadPersistedCart()).toEqual([]);
+
+    window.localStorage.setItem(
+      CART_STORAGE_KEY,
+      JSON.stringify([
+        { productId: 'prod-1', quantity: 2 },
+        { productId: 'prod-2', quantity: 1 },
+        { productId: 'prod-1', quantity: 3 },
+      ]),
+    );
+    expect(loadPersistedCart()).toEqual([
+      { productId: 'prod-1', quantity: 5 },
+      { productId: 'prod-2', quantity: 1 },
+    ]);
+  });
+
+  it('degrades gracefully when localStorage throws quota or security errors on read/write', () => {
+    const getItemSpy = vi
+      .spyOn(Storage.prototype, 'getItem')
+      .mockImplementation(() => {
+        throw new Error('SecurityError');
+      });
+    const setItemSpy = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new Error('QuotaExceededError');
+      });
+
+    try {
+      expect(loadPersistedCart()).toEqual([]);
+      expect(() => savePersistedCart([{ productId: 'prod-1', quantity: 2 }])).not.toThrow();
+    } finally {
+      getItemSpy.mockRestore();
+      setItemSpy.mockRestore();
+    }
   });
 });
 

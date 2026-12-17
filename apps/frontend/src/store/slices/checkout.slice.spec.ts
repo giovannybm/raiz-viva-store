@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TransactionStatus, type CheckoutResultDto } from '@raiz-viva/shared';
 import { isValidUuidV4 } from '@/lib/uuid';
 import {
@@ -177,6 +177,89 @@ describe('checkout-persistence (PCI allowlist)', () => {
 
     clearPersistedCheckout();
     expect(window.localStorage.getItem(CHECKOUT_STORAGE_KEY)).toBeNull();
+  });
+
+  it('sanitizes invalid step, installments clamping (0, 99, NaN), invalid maskedCard, and non-object JSON', () => {
+    window.localStorage.setItem(CHECKOUT_STORAGE_KEY, JSON.stringify(['not-an-object']));
+    expect(loadPersistedCheckout()).toBeNull();
+
+    // Invalid step (99), installments = 0, invalid brand
+    window.localStorage.setItem(
+      CHECKOUT_STORAGE_KEY,
+      JSON.stringify({
+        step: 99,
+        customer: null,
+        delivery: { address: 'Calle 10', city: 'Cali', department: 'Valle', postalCode: '760001', notes: 'Casa' },
+        installments: 0,
+        maskedCard: { brand: 'AMEX', last4: '1234' },
+        idempotencyKey: 'invalid-key',
+      }),
+    );
+    const first = loadPersistedCheckout();
+    expect(first?.step).toBe(1);
+    expect(first?.installments).toBe(1);
+    expect(first?.maskedCard).toBeNull();
+    expect(first?.customer).toEqual({ fullName: '', email: '', phone: '' });
+    expect(first?.delivery).toEqual({
+      address: 'Calle 10',
+      city: 'Cali',
+      department: 'Valle',
+      postalCode: '760001',
+      notes: 'Casa',
+    });
+    expect(isValidUuidV4(first?.idempotencyKey ?? '')).toBe(true);
+
+    // Non-numeric installments (NaN -> serialized as null) and invalid last4
+    window.localStorage.setItem(
+      CHECKOUT_STORAGE_KEY,
+      JSON.stringify({
+        step: 'invalid',
+        installments: null,
+        maskedCard: { brand: 'VISA', last4: '12ab' },
+      }),
+    );
+    const second = loadPersistedCheckout();
+    expect(second?.step).toBe(1);
+    expect(second?.installments).toBe(1);
+    expect(second?.maskedCard).toBeNull();
+  });
+
+  it('degrades gracefully when localStorage throws quota or security errors on read, write, or clear', () => {
+    const getItemSpy = vi
+      .spyOn(Storage.prototype, 'getItem')
+      .mockImplementation(() => {
+        throw new Error('SecurityError');
+      });
+    const setItemSpy = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new Error('QuotaExceededError');
+      });
+    const removeItemSpy = vi
+      .spyOn(Storage.prototype, 'removeItem')
+      .mockImplementation(() => {
+        throw new Error('SecurityError');
+      });
+
+    try {
+      expect(loadPersistedCheckout()).toBeNull();
+      expect(() =>
+        savePersistedCheckout({
+          step: 1,
+          customer: { fullName: '', email: '', phone: '' },
+          delivery: { address: '', city: '', department: '' },
+          installments: Number.NaN,
+          maskedCard: null,
+          idempotencyKey: VALID_UUID_A,
+          activeTransactionId: null,
+        }),
+      ).not.toThrow();
+      expect(() => clearPersistedCheckout()).not.toThrow();
+    } finally {
+      getItemSpy.mockRestore();
+      setItemSpy.mockRestore();
+      removeItemSpy.mockRestore();
+    }
   });
 });
 

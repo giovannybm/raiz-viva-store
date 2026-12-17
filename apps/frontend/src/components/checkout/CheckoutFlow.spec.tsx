@@ -751,4 +751,290 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
     ).not.toBeInTheDocument();
     expect(window.localStorage.getItem(CHECKOUT_STORAGE_KEY)).toBeNull();
   });
+
+  it.each([
+    {
+      status: TransactionStatus.ERROR,
+      reference: 'RV-TX-20261217-ERR',
+      message: 'Error temporal del procesador de pagos.',
+    },
+    {
+      status: TransactionStatus.VOIDED,
+      reference: 'RV-TX-20261217-VOD',
+      message: 'Transacción anulada por la entidad emisora.',
+    },
+  ])(
+    'handles $status terminal outcome in Step 3 with retry CTA preserving cart/delivery and rotating Idempotency-Key',
+    async ({ status, reference, message }) => {
+      let submittedKey: string | null = null;
+      const terminalResult = buildCheckoutResult({
+        transactionId: TX_DECLINED_ID,
+        reference,
+        status,
+        statusMessage: message,
+        delivery: {
+          address: 'Calle 85 # 12-34, Apto 402',
+          city: 'Bogotá',
+          department: 'Cundinamarca',
+          postalCode: '110221',
+          notes: null,
+          status: 'CANCELLED',
+        },
+      });
+
+      const fetchMock = vi.fn(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          if (url.endsWith('/checkout/acceptance')) {
+            return jsonResponse(ACCEPTANCE_TOKENS);
+          }
+          if (url === `${GATEWAY_URL}/tokens/cards`) {
+            return jsonResponse({
+              status: 'CREATED',
+              data: { id: 'tok_test_term_001', brand: 'VISA', last_four: '4242' },
+            });
+          }
+          if (url.endsWith('/checkout') && init?.method === 'POST') {
+            submittedKey = new Headers(init?.headers).get('Idempotency-Key');
+            return jsonResponse(terminalResult, 201);
+          }
+          return jsonResponse({ items: [TEST_PRODUCT], total: 1 });
+        },
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const user = userEvent.setup();
+      const { store } = renderCheckoutApp();
+
+      await user.click(
+        screen.getByRole('button', { name: /pagar con tarjeta de crédito/i }),
+      );
+      const dialog = await screen.findByRole('dialog');
+
+      await fillStep1Form(user, dialog);
+      await user.click(
+        within(dialog).getByRole('button', { name: /continuar al resumen/i }),
+      );
+      await user.click(
+        within(dialog).getByRole('button', { name: /confirmar y pagar/i }),
+      );
+
+      expect(
+        await within(dialog).findByRole('heading', { name: 'Pago no aprobado' }),
+      ).toBeInTheDocument();
+      expect(within(dialog).getByText(new RegExp(message))).toBeInTheDocument();
+      expect(within(dialog).getByText(reference)).toBeInTheDocument();
+
+      expect(store.getState().cart.items).toHaveLength(1);
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Intentar con otra tarjeta' }),
+      );
+
+      expect(
+        await within(dialog).findByRole('heading', {
+          name: 'Datos del cliente y envío',
+        }),
+      ).toBeInTheDocument();
+      expect(store.getState().checkout.idempotencyKey).not.toBe(submittedKey);
+      expect(within(dialog).getByLabelText(/nombre completo/i)).toHaveValue(
+        'María Camila Rojas',
+      );
+      expect(within(dialog).getByLabelText(/ciudad/i)).toHaveValue('Bogotá');
+    },
+  );
+
+  it.each([
+    {
+      label: 'INVALID_CARD (422)',
+      gatewayStatus: 422,
+      expectedText: /no pudimos validar los datos de tu tarjeta/i,
+    },
+    {
+      label: 'NETWORK (500)',
+      gatewayStatus: 500,
+      expectedText: /tuvimos un problema de conexión al procesar tu pago/i,
+    },
+  ])(
+    'surfaces tokenization $label error and preserves Step 1 form state on retry',
+    async ({ gatewayStatus, expectedText }) => {
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/checkout/acceptance')) {
+          return jsonResponse(ACCEPTANCE_TOKENS);
+        }
+        if (url === `${GATEWAY_URL}/tokens/cards`) {
+          return jsonResponse({ error: 'gateway_error' }, gatewayStatus);
+        }
+        return jsonResponse({ items: [TEST_PRODUCT], total: 1 });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const user = userEvent.setup();
+      const { store } = renderCheckoutApp();
+
+      await user.click(
+        screen.getByRole('button', { name: /pagar con tarjeta de crédito/i }),
+      );
+      const dialog = await screen.findByRole('dialog');
+
+      await fillStep1Form(user, dialog);
+      await user.click(
+        within(dialog).getByRole('button', { name: /continuar al resumen/i }),
+      );
+      await user.click(
+        within(dialog).getByRole('button', { name: /confirmar y pagar/i }),
+      );
+
+      expect(
+        await within(dialog).findByText(expectedText),
+      ).toBeInTheDocument();
+      expect(store.getState().cart.items).toHaveLength(1);
+
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Intentar con otra tarjeta' }),
+      );
+      expect(within(dialog).getByLabelText(/nombre completo/i)).toHaveValue(
+        'María Camila Rojas',
+      );
+      expect(within(dialog).getByLabelText(/dirección de entrega/i)).toHaveValue(
+        'Calle 85 # 12-34, Apto 402',
+      );
+    },
+  );
+
+  it('reuses the exact same Idempotency-Key when retrying after a POST /checkout transport failure', async () => {
+    const sentKeys: string[] = [];
+    let checkoutAttempts = 0;
+
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith('/checkout/acceptance')) {
+          return jsonResponse(ACCEPTANCE_TOKENS);
+        }
+        if (url === `${GATEWAY_URL}/tokens/cards`) {
+          return jsonResponse({
+            status: 'CREATED',
+            data: { id: 'tok_test_retry_001', brand: 'VISA', last_four: '4242' },
+          });
+        }
+        if (url.endsWith('/checkout') && init?.method === 'POST') {
+          checkoutAttempts += 1;
+          const key = new Headers(init?.headers).get('Idempotency-Key');
+          if (key) {
+            sentKeys.push(key);
+          }
+          if (checkoutAttempts === 1) {
+            throw new TypeError('Failed to fetch');
+          }
+          return jsonResponse(buildCheckoutResult(), 201);
+        }
+        if (url.endsWith('/products')) {
+          return jsonResponse({ items: [TEST_PRODUCT], total: 1 });
+        }
+        return jsonResponse({}, 404);
+      },
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    renderCheckoutApp();
+
+    await user.click(
+      screen.getByRole('button', { name: /pagar con tarjeta de crédito/i }),
+    );
+    const dialog = await screen.findByRole('dialog');
+
+    await fillStep1Form(user, dialog);
+    await user.click(
+      within(dialog).getByRole('button', { name: /continuar al resumen/i }),
+    );
+    await user.click(
+      within(dialog).getByRole('button', { name: /confirmar y pagar/i }),
+    );
+
+    const retryButton = await within(dialog).findByRole('button', {
+      name: 'Reintentar envío',
+    });
+    expect(retryButton).toBeInTheDocument();
+
+    await user.click(retryButton);
+
+    expect(
+      await within(dialog).findByText('¡Gracias por tu pedido!'),
+    ).toBeInTheDocument();
+    expect(sentKeys).toHaveLength(2);
+    expect(isValidUuidV4(sentKeys[0])).toBe(true);
+    expect(sentKeys[1]).toBe(sentKeys[0]);
+  });
+
+  it('recovers from GET /checkout/acceptance failure via retry button and verifies SandboxCardHelper PCI isolation', async () => {
+    let acceptanceCalls = 0;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/checkout/acceptance')) {
+        acceptanceCalls += 1;
+        if (acceptanceCalls === 1) {
+          return jsonResponse(
+            { code: 'GATEWAY_UNAVAILABLE', message: 'Servicio no disponible' },
+            503,
+          );
+        }
+        return jsonResponse(ACCEPTANCE_TOKENS);
+      }
+      return jsonResponse({ items: [TEST_PRODUCT], total: 1 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    const { store } = renderCheckoutApp();
+
+    await user.click(
+      screen.getByRole('button', { name: /pagar con tarjeta de crédito/i }),
+    );
+    const dialog = await screen.findByRole('dialog');
+
+    const retryAcceptanceBtn = await within(dialog).findByRole('button', {
+      name: /recargar términos/i,
+    });
+    await user.click(retryAcceptanceBtn);
+
+    expect(
+      await within(dialog).findByRole('checkbox', {
+        name: /acepto los términos y condiciones del comercio/i,
+      }),
+    ).toBeInTheDocument();
+    expect(acceptanceCalls).toBe(2);
+
+    // Exercise both SandboxCardHelper quick-fill buttons and assert PCI isolation
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: /tarjetas de prueba \(sandbox\)/i,
+      }),
+    );
+    await user.click(
+      within(dialog).getByRole('button', { name: /aprobada •••• 4242/i }),
+    );
+    expect(within(dialog).getByLabelText(/número de tarjeta/i)).toHaveValue(
+      '4242 4242 4242 4242',
+    );
+    expect(within(dialog).getByLabelText(/cvc/i)).toHaveValue('123');
+
+    await user.click(
+      within(dialog).getByRole('button', { name: /rechazada •••• 4111/i }),
+    );
+    expect(within(dialog).getByLabelText(/número de tarjeta/i)).toHaveValue(
+      '4111 1111 1111 1111',
+    );
+
+    const reduxCheckoutJson = JSON.stringify(store.getState().checkout);
+    const storageRaw = window.localStorage.getItem(CHECKOUT_STORAGE_KEY) ?? '';
+    expect(reduxCheckoutJson).not.toContain('4242424242424242');
+    expect(reduxCheckoutJson).not.toContain('4111111111111111');
+    expect(reduxCheckoutJson).not.toContain('123');
+    expect(storageRaw).not.toContain('4242424242424242');
+    expect(storageRaw).not.toContain('4111111111111111');
+    expect(storageRaw).not.toContain('123');
+  });
 });

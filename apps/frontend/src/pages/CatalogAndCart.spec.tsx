@@ -106,10 +106,12 @@ function renderAppAt(
 describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    vi.stubEnv('VITE_API_BASE_URL', '/api/v1');
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   it('renders COP prices, stock badges, disables out-of-stock CTA, and filters/resets catalog', async () => {
@@ -347,5 +349,130 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
     expect(screen.getByText(PRODUCT_IN_STOCK.name)).toBeInTheDocument();
     expect(screen.getByText(PRODUCT_RELATED_ADAPTOGEN.name)).toBeInTheDocument();
     expect(screen.queryByText(PRODUCT_LOW_STOCK.name)).not.toBeInTheDocument();
+  });
+
+  it('renders loading skeletons while GET /products is pending and recovers from fetch error via Reintentar', async () => {
+    let resolveFirst!: (res: Response) => void;
+    let callCount = 0;
+
+    const fetchMock = vi.fn(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        return new Promise<Response>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ items: FIXTURE_PRODUCTS, total: FIXTURE_PRODUCTS.length }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    const store = createAppStore([]);
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/']}>
+          <App />
+        </MemoryRouter>
+      </Provider>,
+    );
+
+    expect(
+      screen.getByLabelText('Cargando catálogo de productos'),
+    ).toBeInTheDocument();
+
+    // Fail the first request -> error banner with Reintentar CTA
+    resolveFirst(
+      new Response(
+        JSON.stringify({ code: 'INTERNAL_ERROR', message: 'Error de red' }),
+        { status: 500, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    expect(
+      await screen.findByText('No pudimos cargar el catálogo'),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+    expect(
+      await screen.findByText(PRODUCT_IN_STOCK.name),
+    ).toBeInTheDocument();
+    expect(callCount).toBe(2);
+  });
+
+  it('renders Producto no encontrado for /products/does-not-exist and supports stepper increment/decrement + add to cart', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ code: 'PRODUCT_NOT_FOUND', message: 'Not found' }),
+        { status: 404, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { unmount } = renderAppAt('/products/does-not-exist');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Producto no encontrado' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /volver al catálogo/i }),
+    ).toHaveAttribute('href', '/');
+
+    unmount();
+
+    const user = userEvent.setup();
+    const { store } = renderAppAt(`/products/${PRODUCT_IN_STOCK.slug}`);
+
+    const incBtn = screen.getByRole('button', { name: /aumentar cantidad/i });
+    const decBtn = screen.getByRole('button', { name: /disminuir cantidad/i });
+
+    expect(decBtn).toBeDisabled();
+    await user.click(incBtn);
+    await user.click(incBtn);
+    expect(decBtn).toBeEnabled();
+    await user.click(decBtn);
+
+    await user.click(
+      screen.getAllByRole('button', { name: /agregar al carrito/i })[0],
+    );
+    expect(store.getState().cart.items).toEqual([
+      { productId: PRODUCT_IN_STOCK.id, quantity: 2 },
+    ]);
+  });
+
+  it('supports CartItemRow increment, decrement, and remove actions on /cart', async () => {
+    const user = userEvent.setup();
+    const { store } = renderAppAt('/cart', [
+      { productId: PRODUCT_IN_STOCK.id, quantity: 1 },
+    ]);
+
+    const incBtn = screen.getByRole('button', {
+      name: new RegExp(`aumentar cantidad de ${PRODUCT_IN_STOCK.name}`, 'i'),
+    });
+    const decBtn = screen.getByRole('button', {
+      name: new RegExp(`disminuir cantidad de ${PRODUCT_IN_STOCK.name}`, 'i'),
+    });
+
+    await user.click(incBtn);
+    expect(store.getState().cart.items).toEqual([
+      { productId: PRODUCT_IN_STOCK.id, quantity: 2 },
+    ]);
+
+    await user.click(decBtn);
+    expect(store.getState().cart.items).toEqual([
+      { productId: PRODUCT_IN_STOCK.id, quantity: 1 },
+    ]);
+
+    const removeBtn = screen.getByRole('button', {
+      name: new RegExp(`eliminar ${PRODUCT_IN_STOCK.name}`, 'i'),
+    });
+    await user.click(removeBtn);
+    expect(store.getState().cart.items).toEqual([]);
+    expect(screen.getByText('Tu carrito está vacío')).toBeInTheDocument();
   });
 });
