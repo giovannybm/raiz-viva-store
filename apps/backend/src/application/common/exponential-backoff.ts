@@ -2,6 +2,25 @@ export interface BackoffClock {
   sleep(ms: number): Promise<void>;
   /** Returns a number in [0, 1). */
   random(): number;
+  /** Returns a monotonic timestamp in milliseconds. Defaults to performance.now(). */
+  now?(): number;
+  setTimeout?(callback: () => void, ms: number): unknown;
+  clearTimeout?(handle: unknown): void;
+}
+
+export interface DeadlineBudget {
+  readonly deadlineMs: number;
+  readonly now: () => number;
+  readonly signal?: AbortSignal;
+  readonly setTimeout?: (callback: () => void, ms: number) => unknown;
+  readonly clearTimeout?: (handle: unknown) => void;
+}
+
+export class BudgetExpiredError extends Error {
+  constructor() {
+    super('Operation deadline budget expired');
+    this.name = 'BudgetExpiredError';
+  }
 }
 
 export const defaultBackoffClock: BackoffClock = {
@@ -10,7 +29,29 @@ export const defaultBackoffClock: BackoffClock = {
       setTimeout(resolve, ms);
     }),
   random: () => Math.random(),
+  now: () => performance.now(),
+  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
+
+export function remainingBudgetMs(budget?: DeadlineBudget): number {
+  if (!budget) return Number.POSITIVE_INFINITY;
+  if (budget.signal?.aborted) return 0;
+  return Math.max(0, budget.deadlineMs - budget.now());
+}
+
+export function createDeadlineBudget(
+  totalBudgetMs: number,
+  clock: BackoffClock = defaultBackoffClock,
+): DeadlineBudget {
+  const now = clock.now ? () => clock.now!() : () => performance.now();
+  return {
+    deadlineMs: now() + Math.max(0, totalBudgetMs),
+    now,
+    ...(clock.setTimeout ? { setTimeout: clock.setTimeout.bind(clock) } : {}),
+    ...(clock.clearTimeout ? { clearTimeout: clock.clearTimeout.bind(clock) } : {}),
+  };
+}
 
 export interface RetryBackoffOptions {
   readonly maxAttempts: number;
@@ -18,6 +59,7 @@ export interface RetryBackoffOptions {
   readonly maxDelayMs: number;
   readonly shouldRetry: (error: unknown, attempt: number) => boolean;
   readonly clock?: BackoffClock;
+  readonly budget?: DeadlineBudget;
   readonly onRetry?: (attempt: number, delayMs: number, error: unknown) => void;
 }
 
@@ -27,6 +69,7 @@ export interface PollBackoffOptions<T> {
   readonly maxDelayMs: number;
   readonly isTerminal: (value: T) => boolean;
   readonly clock?: BackoffClock;
+  readonly budget?: DeadlineBudget;
   readonly onPoll?: (attempt: number, value: T, nextDelayMs: number | null) => void;
 }
 
@@ -57,16 +100,29 @@ export async function retryWithExponentialBackoff<T>(
 ): Promise<T> {
   const clock = options.clock ?? defaultBackoffClock;
   const maxAttempts = Math.max(1, Math.floor(options.maxAttempts));
+  const { budget } = options;
 
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    if (budget && remainingBudgetMs(budget) <= 0) {
+      throw lastError ?? new BudgetExpiredError();
+    }
+
     try {
-      return await operation();
+      const value = await operation();
+      if (budget && remainingBudgetMs(budget) <= 0) {
+        throw new BudgetExpiredError();
+      }
+      return value;
     } catch (error) {
       lastError = error;
 
-      if (attempt >= maxAttempts || !options.shouldRetry(error, attempt)) {
+      if (
+        error instanceof BudgetExpiredError ||
+        attempt >= maxAttempts ||
+        !options.shouldRetry(error, attempt)
+      ) {
         throw error;
       }
 
@@ -77,8 +133,19 @@ export async function retryWithExponentialBackoff<T>(
         clock.random,
       );
 
+      if (budget) {
+        const remaining = remainingBudgetMs(budget);
+        if (remaining <= 0 || delayMs >= remaining) {
+          throw new BudgetExpiredError();
+        }
+      }
+
       options.onRetry?.(attempt, delayMs, error);
       await clock.sleep(delayMs);
+
+      if (budget && remainingBudgetMs(budget) <= 0) {
+        throw new BudgetExpiredError();
+      }
     }
   }
 
@@ -91,17 +158,30 @@ export async function pollWithExponentialBackoff<T>(
 ): Promise<PollBackoffResult<T>> {
   const clock = options.clock ?? defaultBackoffClock;
   const maxAttempts = Math.max(1, Math.floor(options.maxAttempts));
+  const { budget } = options;
 
   let lastValue!: T;
+  let attempts = 0;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    if (budget && remainingBudgetMs(budget) <= 0) {
+      return { value: lastValue, attempts, timedOut: true };
+    }
+
+    attempts = attempt;
     lastValue = await operation();
+
+    // Reject late evidence that arrived after the shared deadline expired.
+    if (budget && remainingBudgetMs(budget) <= 0) {
+      options.onPoll?.(attempt, lastValue, null);
+      return { value: lastValue, attempts, timedOut: true };
+    }
 
     if (options.isTerminal(lastValue)) {
       options.onPoll?.(attempt, lastValue, null);
       return {
         value: lastValue,
-        attempts: attempt,
+        attempts,
         timedOut: false,
       };
     }
@@ -113,8 +193,18 @@ export async function pollWithExponentialBackoff<T>(
         options.maxDelayMs,
         clock.random,
       );
+      if (budget) {
+        const remaining = remainingBudgetMs(budget);
+        if (remaining <= 0 || delayMs >= remaining) {
+          options.onPoll?.(attempt, lastValue, null);
+          return { value: lastValue, attempts, timedOut: true };
+        }
+      }
       options.onPoll?.(attempt, lastValue, delayMs);
       await clock.sleep(delayMs);
+      if (budget && remainingBudgetMs(budget) <= 0) {
+        return { value: lastValue, attempts, timedOut: true };
+      }
     } else {
       options.onPoll?.(attempt, lastValue, null);
     }
@@ -122,7 +212,7 @@ export async function pollWithExponentialBackoff<T>(
 
   return {
     value: lastValue,
-    attempts: maxAttempts,
+    attempts,
     timedOut: true,
   };
 }

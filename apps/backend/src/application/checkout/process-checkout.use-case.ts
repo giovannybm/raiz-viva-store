@@ -14,11 +14,14 @@ import { PAYMENT_GATEWAY_PORT, type PaymentGatewayPort, type PaymentGatewayStatu
 import { PRODUCT_REPOSITORY_PORT, type ProductRepositoryPort } from '../../domain/ports/product.repository.port';
 import { TRANSACTION_REPOSITORY_PORT, type TransactionRepositoryPort } from '../../domain/ports/transaction.repository.port';
 import { computeIntegritySignature } from '../../infrastructure/payment/payment-signature.util';
-import { defaultBackoffClock, pollWithExponentialBackoff, type BackoffClock } from '../common/exponential-backoff';
+import {
+  createDeadlineBudget, defaultBackoffClock, pollWithExponentialBackoff, type BackoffClock,
+} from '../common/exponential-backoff';
 import { matchesPayment } from './payment-binding';
 import { SettleTransactionUseCase } from './settle-transaction.use-case';
 
 const POSTGRES_INT_MAX = 2_147_483_647;
+const CHECKOUT_POLL_BUDGET_MS = 20_000;
 
 @Injectable()
 export class ProcessCheckoutUseCase {
@@ -101,9 +104,10 @@ export class ProcessCheckoutUseCase {
 
       let outcome = created;
       if (created.status === 'PENDING') {
+        const budget = createDeadlineBudget(CHECKOUT_POLL_BUDGET_MS, this.clock);
         try {
           const polled = await pollWithExponentialBackoff(async () => {
-            const result = await this.gateway.getTransactionStatus(gatewayId);
+            const result = await this.gateway.getTransactionStatus(gatewayId, budget);
             // Stop polling and reject explicitly if a successful read is for a different payment.
             return { result, matches: matchesPayment(attached, result, gatewayId) };
           }, {
@@ -112,18 +116,26 @@ export class ProcessCheckoutUseCase {
             maxDelayMs: this.config.get<number>('PAYMENT_POLL_MAX_DELAY_MS') ?? 8000,
             isTerminal: ({ result, matches }) => !matches || result.status !== 'PENDING',
             clock: this.clock,
+            budget,
           });
-          if (!polled.value.matches) return err(new PaymentGatewayUnavailableError());
-          outcome = polled.value.result;
+          if (!polled.timedOut) {
+            if (!polled.value.matches) return err(new PaymentGatewayUnavailableError());
+            outcome = polled.value.result;
+          }
         } catch (error) {
           if (!(error instanceof PaymentGatewayUnavailableError)) return err(new PaymentGatewayUnavailableError());
-          // The read's transport retries are already exhausted. Keep the order recoverable.
+          // The read's transport retries or shared polling budget are exhausted. Keep the order recoverable.
         }
+      }
+
+      if (outcome.status === 'PENDING') {
+        const latest = await this.transactions.findByIdWithDetails(transactionId);
+        return ok(latest ?? attached);
       }
 
       return await this.settle.execute({
         transactionId, status: outcome.status,
-        statusMessage: outcome.status === 'APPROVED' || outcome.status === 'PENDING' ? null : outcome.status,
+        statusMessage: outcome.status === 'APPROVED' ? null : outcome.status,
       });
     } catch (error) {
       return err(error instanceof DomainError ? error : new DatabaseUnavailableError());

@@ -34,6 +34,14 @@ export interface CreateGatewayCardTransactionInput {
   readonly integritySignature: string;
 }
 
+export interface GatewayReadBudget {
+  readonly deadlineMs: number;
+  readonly now: () => number;
+  readonly signal?: AbortSignal;
+  readonly setTimeout?: (callback: () => void, ms: number) => unknown;
+  readonly clearTimeout?: (handle: unknown) => void;
+}
+
 export interface PaymentGatewayPort {
   getAcceptanceTokens(): Promise<AcceptanceTokensDto>;
   createCardTransaction(
@@ -41,5 +49,6 @@ export interface PaymentGatewayPort {
   ): Promise<PaymentGatewayStatusResult>;
   getTransactionStatus(
     gatewayTransactionId: string,
+    budget?: GatewayReadBudget,
   ): Promise<PaymentGatewayStatusResult>;
 }

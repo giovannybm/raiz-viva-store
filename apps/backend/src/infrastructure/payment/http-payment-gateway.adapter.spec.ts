@@ -247,4 +247,63 @@ describe('HttpPaymentGatewayAdapter', () => {
     });
     for (const secret of [privateKey, cardToken, 'Authorization']) expect(diagnostics).not.toContain(secret);
   });
+
+  it('bounds budgeted status reads by min(10_000, remaining), aborts stalled bodies, and disposes timers', async () => {
+    let nowMs = 5_000;
+    const timers = new Map<number, { due: number; fn: () => void }>();
+    let nextId = 1;
+    const setTimer = jest.fn((fn: () => void, ms: number) => {
+      const id = nextId++;
+      timers.set(id, { due: nowMs + ms, fn });
+      return id;
+    });
+    const clearTimer = jest.fn((handle: unknown) => {
+      timers.delete(handle as number);
+    });
+    const { adapter, fetchImpl } = setup();
+    const budget = {
+      deadlineMs: nowMs + 1_200,
+      now: () => nowMs,
+      setTimeout: setTimer,
+      clearTimeout: clearTimer,
+    };
+
+    const bodyCancel = jest.fn(async () => {});
+    fetchImpl.mockImplementationOnce(async (_url, init) => {
+      expect(setTimer).toHaveBeenCalledWith(expect.any(Function), 1_200);
+      const signal = init?.signal as AbortSignal;
+      return {
+        ok: true,
+        status: 200,
+        body: { cancel: bodyCancel },
+        json: () => new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new DOMException('timeout', 'TimeoutError')), { once: true });
+          // Fire the scheduled deadline timer.
+          nowMs += 1_200;
+          for (const [id, t] of [...timers.entries()]) {
+            if (t.due <= nowMs) {
+              timers.delete(id);
+              t.fn();
+            }
+          }
+        }),
+      } as unknown as Response;
+    });
+
+    await expect(adapter.getTransactionStatus(transaction.id, budget)).rejects.toBeInstanceOf(PaymentGatewayUnavailableError);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(bodyCancel).toHaveBeenCalledTimes(1);
+    expect(clearTimer).toHaveBeenCalledTimes(1);
+    expect(timers.size).toBe(0);
+
+    // Pre-aborted signal makes zero outbound calls.
+    const abortedController = new AbortController();
+    abortedController.abort();
+    await expect(adapter.getTransactionStatus(transaction.id, {
+      ...budget,
+      deadlineMs: nowMs + 5_000,
+      signal: abortedController.signal,
+    })).rejects.toBeInstanceOf(PaymentGatewayUnavailableError);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });

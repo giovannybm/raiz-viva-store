@@ -2,7 +2,9 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TransactionStatus, type AcceptanceTokensDto } from '@raiz-viva/shared';
 import {
+  BudgetExpiredError,
   defaultBackoffClock,
+  remainingBudgetMs,
   retryWithExponentialBackoff,
   type BackoffClock,
 } from '../../application/common/exponential-backoff';
@@ -13,6 +15,7 @@ import {
 } from '../../domain/errors/domain.error';
 import type {
   CreateGatewayCardTransactionInput,
+  GatewayReadBudget,
   PaymentGatewayPort,
   PaymentGatewayStatusResult,
 } from '../../domain/ports/payment-gateway.port';
@@ -70,11 +73,16 @@ export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
     };
   }
 
-  async getTransactionStatus(gatewayTransactionId: string): Promise<PaymentGatewayStatusResult> {
+  async getTransactionStatus(
+    gatewayTransactionId: string,
+    budget?: GatewayReadBudget,
+  ): Promise<PaymentGatewayStatusResult> {
     const { baseUrl, privateKey } = this.getConfig();
     const response = await this.request<GatewayTransactionResponse>(
       `${baseUrl}/transactions/${this.pathSegment(gatewayTransactionId)}`, '/transactions/:id',
       { method: 'GET', headers: { Authorization: `Bearer ${privateKey}` } },
+      undefined,
+      budget,
     );
     return this.mapTransaction(response);
   }
@@ -157,38 +165,58 @@ export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
     endpoint: Endpoint,
     init: RequestInit & { method: 'GET' | 'POST' },
     reference?: string,
+    budget?: GatewayReadBudget,
   ): Promise<T> {
     const isWrite = init.method === 'POST';
     let attempt = 0;
     try {
       return await retryWithExponentialBackoff(async () => {
+        if (budget && remainingBudgetMs(budget) <= 0) {
+          throw new BudgetExpiredError();
+        }
         attempt++;
-        const signal = AbortSignal.timeout(10_000);
-        let response: Response;
+        const attemptScope = this.createAttemptSignal(budget);
+        let response: Response | undefined;
         try {
-          // Do not follow redirects: they can replay a POST or forward its sensitive body.
-          response = await this.fetchImpl(url, { ...init, signal, redirect: 'manual' });
-        } catch {
-          throw new GatewayTransportFailure();
-        }
-        if (!response.ok) {
-          void response.body?.cancel().catch(() => {});
-          throw new GatewayHttpFailure(response.status);
-        }
-        try {
-          return await response.json() as T;
-        } catch (error) {
-          if (error instanceof SyntaxError ||
-              (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'SyntaxError')) {
-            throw new PaymentGatewayUnavailableError();
+          try {
+            // Do not follow redirects: they can replay a POST or forward its sensitive body.
+            response = await this.fetchImpl(url, { ...init, signal: attemptScope.signal, redirect: 'manual' });
+          } catch {
+            if (budget && remainingBudgetMs(budget) <= 0) throw new BudgetExpiredError();
+            throw new GatewayTransportFailure();
           }
-          throw new GatewayTransportFailure();
+          if (budget && remainingBudgetMs(budget) <= 0) {
+            void response.body?.cancel().catch(() => {});
+            throw new BudgetExpiredError();
+          }
+          if (!response.ok) {
+            void response.body?.cancel().catch(() => {});
+            throw new GatewayHttpFailure(response.status);
+          }
+          try {
+            const parsed = await this.readJsonWithAbort<T>(response, attemptScope.signal);
+            if (budget && remainingBudgetMs(budget) <= 0) {
+              throw new BudgetExpiredError();
+            }
+            return parsed;
+          } catch (error) {
+            if (error instanceof BudgetExpiredError) throw error;
+            if (error instanceof SyntaxError ||
+                (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'SyntaxError')) {
+              throw new PaymentGatewayUnavailableError();
+            }
+            if (budget && remainingBudgetMs(budget) <= 0) throw new BudgetExpiredError();
+            throw new GatewayTransportFailure();
+          }
+        } finally {
+          attemptScope.dispose();
         }
       }, {
         maxAttempts: isWrite ? 1 : 3,
         baseDelayMs: 250,
         maxDelayMs: 2000,
         clock: this.clock,
+        budget,
         shouldRetry: (error) => {
           // Never repeat a non-idempotent transaction creation: neither bare 429/503 nor transport errors prove non-creation.
           if (isWrite) return false;
@@ -206,6 +234,64 @@ export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
         throw new PaymentFailedError();
       }
       throw new PaymentGatewayUnavailableError();
+    }
+  }
+
+  private createAttemptSignal(budget?: GatewayReadBudget): { signal: AbortSignal; dispose: () => void } {
+    if (!budget) {
+      return { signal: AbortSignal.timeout(10_000), dispose: () => {} };
+    }
+    const timeoutMs = Math.min(10_000, remainingBudgetMs(budget));
+    if (timeoutMs <= 0) {
+      throw new BudgetExpiredError();
+    }
+    const controller = new AbortController();
+    const schedule = budget.setTimeout ?? this.clock.setTimeout ?? ((fn, ms) => setTimeout(fn, ms));
+    const cancel = budget.clearTimeout ?? this.clock.clearTimeout ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+    const timerHandle = schedule(() => {
+      controller.abort(new DOMException('timeout', 'TimeoutError'));
+    }, timeoutMs);
+    const parentSignal = budget.signal;
+    const onParentAbort = () => {
+      controller.abort(parentSignal?.reason ?? new DOMException('aborted', 'AbortError'));
+    };
+    if (parentSignal) {
+      if (parentSignal.aborted) {
+        cancel(timerHandle);
+        throw new BudgetExpiredError();
+      }
+      parentSignal.addEventListener('abort', onParentAbort, { once: true });
+    }
+    return {
+      signal: controller.signal,
+      dispose: () => {
+        cancel(timerHandle);
+        if (parentSignal) {
+          parentSignal.removeEventListener('abort', onParentAbort);
+        }
+      },
+    };
+  }
+
+  private async readJsonWithAbort<T>(response: Response, signal: AbortSignal): Promise<T> {
+    if (signal.aborted) {
+      void response.body?.cancel().catch(() => {});
+      throw signal.reason ?? new DOMException('timeout', 'TimeoutError');
+    }
+    let onAbort: (() => void) | undefined;
+    const abortPromise = new Promise<never>((_, reject) => {
+      onAbort = () => {
+        void response.body?.cancel().catch(() => {});
+        reject(signal.reason ?? new DOMException('timeout', 'TimeoutError'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([response.json() as Promise<T>, abortPromise]);
+    } finally {
+      if (onAbort) {
+        signal.removeEventListener('abort', onAbort);
+      }
     }
   }
 

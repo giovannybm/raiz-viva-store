@@ -5,6 +5,7 @@ import { GatewayTimeoutError, PaymentFailedError, PaymentGatewayUnavailableError
 import type { PaymentGatewayPort } from '../../domain/ports/payment-gateway.port';
 import type { ProductRepositoryPort } from '../../domain/ports/product.repository.port';
 import type { TransactionRepositoryPort } from '../../domain/ports/transaction.repository.port';
+import { HttpPaymentGatewayAdapter } from '../../infrastructure/payment/http-payment-gateway.adapter';
 import { ProcessCheckoutUseCase } from './process-checkout.use-case';
 import { SettleTransactionUseCase } from './settle-transaction.use-case';
 
@@ -85,7 +86,10 @@ describe('ProcessCheckoutUseCase', () => {
       reference: order.reference, amountInCents: 4_500_000, currency: 'COP', cardToken: input.cardToken,
       integritySignature: createHash('sha256').update(`${order.reference}4500000COP${fixtureSecret}`).digest('hex'),
     }));
-    expect(gateway.getTransactionStatus.mock.calls).toEqual([['gateway-1'], ['gateway-1']]);
+    expect(gateway.getTransactionStatus.mock.calls).toEqual([
+      ['gateway-1', expect.objectContaining({ deadlineMs: expect.any(Number), now: expect.any(Function) })],
+      ['gateway-1', expect.objectContaining({ deadlineMs: expect.any(Number), now: expect.any(Function) })],
+    ]);
     expect(sleep.mock.calls).toEqual([[50]]);
     expect(repo.settleApprovedAtomically).toHaveBeenCalledWith(expect.objectContaining({ transactionId }));
   });
@@ -195,4 +199,185 @@ describe('ProcessCheckoutUseCase', () => {
       expect(repo.settleApprovedAtomically).not.toHaveBeenCalled();
     },
   );
+
+  it('caps checkout polling at one 20,000 ms monotonic deadline across retries, sleeps, delayed fetch, and stalled body', async () => {
+    let nowMs = 1_000;
+    const activeTimers = new Map<number, { due: number; fn: () => void }>();
+    let nextTimerId = 1;
+    const advanceTo = (targetMs: number) => {
+      while (true) {
+        let nextId: number | undefined;
+        let nextDue = Infinity;
+        for (const [id, timer] of activeTimers) {
+          if (timer.due <= targetMs && timer.due < nextDue) {
+            nextDue = timer.due;
+            nextId = id;
+          }
+        }
+        if (nextId === undefined) break;
+        const timer = activeTimers.get(nextId)!;
+        activeTimers.delete(nextId);
+        nowMs = Math.max(nowMs, timer.due);
+        timer.fn();
+      }
+      nowMs = Math.max(nowMs, targetMs);
+    };
+
+    const clock = {
+      now: () => nowMs,
+      random: () => 0.5,
+      sleep: jest.fn(async (ms: number) => {
+        advanceTo(nowMs + ms);
+      }),
+      setTimeout: (fn: () => void, ms: number) => {
+        const id = nextTimerId++;
+        activeTimers.set(id, { due: nowMs + Math.max(0, ms), fn });
+        return id;
+      },
+      clearTimeout: (handle: unknown) => {
+        activeTimers.delete(handle as number);
+      },
+    };
+
+    const { products, repo } = setup();
+    const config = new ConfigService({
+      PAYMENT_GATEWAY_URL: 'https://gateway.example.test/v1',
+      PAYMENT_PUBLIC_KEY: 'fixture-pub',
+      PAYMENT_PRIVATE_KEY: 'fixture-priv',
+      PAYMENT_INTEGRITY_SECRET: fixtureSecret,
+      PAYMENT_POLL_MAX_ATTEMPTS: 6,
+      PAYMENT_POLL_BASE_DELAY_MS: 4_000,
+      PAYMENT_POLL_MAX_DELAY_MS: 8_000,
+    });
+
+    const abortedSignals: AbortSignal[] = [];
+    let getCallCount = 0;
+    let createReference = '';
+    const fetchImpl = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(async (url, init) => {
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { reference: string; amount_in_cents: number };
+        createReference = body.reference;
+        return Response.json({
+          data: { id: 'gw-budget-1', reference: createReference, amount_in_cents: body.amount_in_cents, currency: 'COP', status: 'PENDING' },
+        });
+      }
+      getCallCount += 1;
+      const signal = init?.signal as AbortSignal | undefined;
+      if (getCallCount === 1) {
+        // Delayed response (6,000 ms) returning PENDING.
+        advanceTo(nowMs + 6_000);
+        return Response.json({
+          data: { id: 'gw-budget-1', reference: createReference, amount_in_cents: 4_500_000, currency: 'COP', status: 'PENDING' },
+        });
+      }
+      if (getCallCount === 2) {
+        // Transient 503 after 5,000 ms (triggers inner retry sleep).
+        advanceTo(nowMs + 5_000);
+        return new Response('busy', { status: 503 });
+      }
+      if (getCallCount === 3) {
+        // Stalled response body that never resolves unless aborted by the remaining deadline.
+        const stalledResponse = {
+          ok: true,
+          status: 200,
+          body: { cancel: jest.fn(async () => {}) },
+          json: jest.fn(() => new Promise<unknown>((_, reject) => {
+            if (signal?.aborted) {
+              abortedSignals.push(signal);
+              reject(new DOMException('aborted', 'AbortError'));
+              return;
+            }
+            signal?.addEventListener('abort', () => {
+              abortedSignals.push(signal);
+              reject(new DOMException('aborted', 'AbortError'));
+            }, { once: true });
+            // Simulate wall-clock advancing past the 20s deadline while body stalls.
+            advanceTo(1_000 + 20_000);
+          })),
+        } as unknown as Response;
+        return stalledResponse;
+      }
+      throw new Error(`Unexpected GET call #${getCallCount} after deadline`);
+    });
+
+    const adapter = new HttpPaymentGatewayAdapter(config, fetchImpl, clock);
+    const useCase = new ProcessCheckoutUseCase(
+      products as unknown as ProductRepositoryPort,
+      repo as unknown as TransactionRepositoryPort,
+      adapter,
+      new SettleTransactionUseCase(repo as unknown as TransactionRepositoryPort),
+      config,
+      clock,
+    );
+
+    const startMs = nowMs;
+    const result = await useCase.execute(input);
+    const elapsedMs = nowMs - startMs;
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { transactionId, status: 'PENDING', gatewayTransactionId: 'gw-budget-1', delivery: { status: 'PENDING' } },
+    });
+    expect(elapsedMs).toBeLessThanOrEqual(20_000);
+    expect(abortedSignals.length).toBeGreaterThanOrEqual(1);
+    expect(activeTimers.size).toBe(0);
+    expect(getCallCount).toBe(3);
+    expect(repo.markTerminalNonApproved).not.toHaveBeenCalled();
+  });
+
+  it('rejects late terminal poll evidence after 20,000 ms and returns any concurrent persisted webhook winner', async () => {
+    let nowMs = 500;
+    const clock = {
+      now: () => nowMs,
+      random: () => 0.5,
+      sleep: jest.fn(async (ms: number) => {
+        nowMs += ms;
+      }),
+    };
+    const { products, repo, gateway, gatewayResult } = setup();
+    const config = new ConfigService({
+      PAYMENT_INTEGRITY_SECRET: fixtureSecret,
+      PAYMENT_POLL_MAX_ATTEMPTS: 6,
+      PAYMENT_POLL_BASE_DELAY_MS: 500,
+      PAYMENT_POLL_MAX_DELAY_MS: 8000,
+    });
+    gateway.getTransactionStatus.mockImplementationOnce(async () => {
+      nowMs += 20_500; // Arrives after the 20,000 ms deadline.
+      return gatewayResult('DECLINED');
+    });
+    repo.findByIdWithDetails.mockImplementationOnce(async () => ({
+      transactionId,
+      reference: 'RV-TX-winner',
+      currency: 'COP',
+      subtotalCents: 3_000_000,
+      baseFeeCents: 300_000,
+      shippingFeeCents: 1_200_000,
+      totalAmountCents: 4_500_000,
+      status: 'APPROVED',
+      statusMessage: null,
+      gatewayTransactionId: 'gateway-1',
+      customer: input.customer,
+      delivery: { ...input.delivery, postalCode: null, notes: null, status: 'CONFIRMED' },
+      items: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }));
+
+    const useCase = new ProcessCheckoutUseCase(
+      products as unknown as ProductRepositoryPort,
+      repo as unknown as TransactionRepositoryPort,
+      gateway as unknown as PaymentGatewayPort,
+      new SettleTransactionUseCase(repo as unknown as TransactionRepositoryPort),
+      config,
+      clock,
+    );
+
+    const result = await useCase.execute(input);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { transactionId, status: 'APPROVED', gatewayTransactionId: 'gateway-1', delivery: { status: 'CONFIRMED' } },
+    });
+    expect(repo.markTerminalNonApproved).not.toHaveBeenCalled();
+    expect(repo.settleApprovedAtomically).not.toHaveBeenCalled();
+  });
 });

@@ -1,5 +1,7 @@
 import {
+  BudgetExpiredError,
   computeFullJitterDelayMs,
+  createDeadlineBudget,
   pollWithExponentialBackoff,
   retryWithExponentialBackoff,
   type BackoffClock,
@@ -171,6 +173,81 @@ describe('exponential-backoff', () => {
       expect(sleepMock.mock.calls.map(([ms]) => ms)).toEqual([
         250, 500, 1000, 2000, 4000,
       ]);
+    });
+
+    it('rejects late terminal evidence after deadline and skips sleeps that exceed remaining budget', async () => {
+      let nowMs = 100;
+      const clock: BackoffClock = {
+        now: () => nowMs,
+        random: () => 0.5,
+        sleep: jest.fn(async (ms: number) => {
+          nowMs += ms;
+        }),
+      };
+      const budget = createDeadlineBudget(500, clock);
+      const operation = jest
+        .fn<Promise<{ status: string }>, []>()
+        .mockImplementationOnce(async () => {
+          nowMs += 400; // 100 ms remaining; jittered delay for attempt 0 (base 500, r=0.5) is 250 ms >= 100 ms -> skip sleep
+          return { status: 'PENDING' };
+        });
+
+      const skipped = await pollWithExponentialBackoff(operation, {
+        maxAttempts: 6,
+        baseDelayMs: 500,
+        maxDelayMs: 8000,
+        isTerminal: (v) => v.status !== 'PENDING',
+        clock,
+        budget,
+      });
+      expect(skipped).toEqual({ value: { status: 'PENDING' }, attempts: 1, timedOut: true });
+      expect(clock.sleep).not.toHaveBeenCalled();
+
+      // Late terminal evidence arriving after deadline is rejected (timedOut: true).
+      nowMs = 100;
+      const lateBudget = createDeadlineBudget(300, clock);
+      const lateOp = jest.fn(async () => {
+        nowMs += 350;
+        return { status: 'APPROVED' };
+      });
+      const lateResult = await pollWithExponentialBackoff(lateOp, {
+        maxAttempts: 6,
+        baseDelayMs: 500,
+        maxDelayMs: 8000,
+        isTerminal: (v) => v.status !== 'PENDING',
+        clock,
+        budget: lateBudget,
+      });
+      expect(lateResult).toEqual({ value: { status: 'APPROVED' }, attempts: 1, timedOut: true });
+    });
+
+    it('stops retrying immediately with BudgetExpiredError when remaining budget cannot cover backoff sleep', async () => {
+      let nowMs = 0;
+      const clock: BackoffClock = {
+        now: () => nowMs,
+        random: () => 0.5,
+        sleep: jest.fn(async (ms: number) => {
+          nowMs += ms;
+        }),
+      };
+      const budget = createDeadlineBudget(200, clock);
+      const operation = jest.fn(async () => {
+        nowMs += 100; // 100 ms left, retry delay is 125 ms >= 100 ms
+        throw new Error('transient');
+      });
+
+      await expect(
+        retryWithExponentialBackoff(operation, {
+          maxAttempts: 3,
+          baseDelayMs: 250,
+          maxDelayMs: 2000,
+          shouldRetry: () => true,
+          clock,
+          budget,
+        }),
+      ).rejects.toBeInstanceOf(BudgetExpiredError);
+      expect(operation).toHaveBeenCalledTimes(1);
+      expect(clock.sleep).not.toHaveBeenCalled();
     });
   });
 });
