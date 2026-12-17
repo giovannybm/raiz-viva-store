@@ -34,7 +34,7 @@ describe('products.api', () => {
 
     await fetchProducts({
       q: '  cúrcuma orgánica  ',
-      category: 'SUPPLEMENTS',
+      category: 'Infusiones & Té',
       certification: 'Orgánico',
       sort: 'price_asc',
     });
@@ -43,7 +43,7 @@ describe('products.api', () => {
     const parsed = new URL(url, 'http://localhost');
     expect(parsed.pathname).toBe('/api/v1/products');
     expect(parsed.searchParams.get('q')).toBe('cúrcuma orgánica');
-    expect(parsed.searchParams.get('category')).toBe('SUPPLEMENTS');
+    expect(parsed.searchParams.get('category')).toBe('Infusiones & Té');
     expect(parsed.searchParams.get('certification')).toBe('Orgánico');
     expect(parsed.searchParams.get('sort')).toBe('price_asc');
   });
