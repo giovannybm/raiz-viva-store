@@ -61,6 +61,8 @@ Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural p
 | `pnpm dev` | Starts `@raiz-viva/shared` watch build, NestJS backend (`:3000`), and Vite frontend (`:5173`) |
 | `pnpm build` | Builds `@raiz-viva/shared`, `@raiz-viva/backend`, and `@raiz-viva/frontend` |
 | `pnpm test` | Runs automated test suites |
+| `pnpm test:coverage` | Runs backend Jest serially against local PostgreSQL 17, then frontend Vitest with V8. Both enforce at least 80% coverage for statements, branches, functions, and lines. |
+| `pnpm dev:tunnel` | Starts an optional local quick tunnel for sandbox webhook testing. |
 | `pnpm db:up` | Starts PostgreSQL 17 container via Docker Compose |
 | `pnpm db:migrate` | Applies Prisma 7 migrations to PostgreSQL |
 | `pnpm db:seed` | Runs idempotent `upsert` seed for the 10 Raíz Viva natural products |
@@ -71,6 +73,59 @@ Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural p
 - **Frontend SPA:** [http://localhost:5173](http://localhost:5173)
 - **Backend Health Check:** [http://localhost:3000/api/v1/health](http://localhost:3000/api/v1/health)
 - **Swagger / OpenAPI Docs:** [http://localhost:3000/api/docs](http://localhost:3000/api/docs)
+
+## Swagger / OpenAPI Endpoints (`/api/docs`)
+
+Open [Swagger UI](http://localhost:3000/api/docs) to explore these seven operations:
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `GET` | `/api/v1/health` | Checks API and PostgreSQL 17 connectivity. |
+| `GET` | `/api/v1/products` | Lists products; supports `q`, `category`, `certification`, and `sort`. |
+| `GET` | `/api/v1/products/:idOrSlug` | Retrieves a product by UUID v4 or slug. |
+| `GET` | `/api/v1/checkout/acceptance` | Fetches merchant legal acceptance and personal data authorization tokens. |
+| `POST` | `/api/v1/checkout` | Processes guest checkout with server-calculated COP totals and a required UUID v4 `Idempotency-Key` header. |
+| `GET` | `/api/v1/transactions/:id` | Reads persisted transaction status and reconciles pending payments. |
+| `POST` | `/api/v1/payments/events` | Receives signed asynchronous payment status webhooks verified with `x-event-checksum`. |
+
+## Automated Test Suite & Coverage Report
+
+After starting, migrating, and seeding the local PostgreSQL 17 database as shown in Quickstart, run `pnpm build && pnpm test:coverage` from the repository root. The backend HTTP suites use local PostgreSQL; payment gateway calls in the automated suites are mocked. The frontend suites use React Testing Library with mocked network requests, not a live browser-to-sandbox payment.
+
+### Backend — Jest 30, Supertest, PostgreSQL 17
+
+**Test Suites: 22 passed, 22 total** (including five Supertest E2E suites) · **Tests: 226 passed, 226 total**
+
+| Metric | Measured | Covered / Total |
+|--------|---------:|----------------:|
+| Statements | 95.4% | 935/980 |
+| Branches | 87.37% | 533/610 |
+| Functions | 93.18% | 164/176 |
+| Lines | 96.42% | 864/896 |
+
+Coverage excludes test files, generated Prisma code (`src/generated/**`), bootstrap (`src/main.ts`), NestJS module wiring (`*.module.ts`), and type-only files (`*.types.ts`).
+
+### Frontend — Vitest 5, React Testing Library, V8
+
+**Test Files: 11 passed (11)** · **Tests: 79 passed (79)**
+
+| Metric | Measured | Covered / Total |
+|--------|---------:|----------------:|
+| Statements | 86.13% | 1087/1262 |
+| Branches | 84% | 851/1013 |
+| Functions | 82.29% | 251/305 |
+| Lines | 86.23% | 1065/1235 |
+
+Coverage excludes spec files and test helpers (`src/test/**`), bootstrap (`src/main.tsx`), Vite declarations (`src/vite-env.d.ts`), and copy-owned Radix wrappers (`src/components/ui/**`).
+
+### Verified Invariants
+
+- **Hexagonal domain purity:** the backend domain has no NestJS or Prisma imports.
+- **Payment integrity:** SHA-256 transaction signatures and timing-safe verification of webhook checksums.
+- **Retry behavior:** clock-injectable exponential backoff with full jitter and a 20-second checkout polling deadline.
+- **Concurrent settlement:** PostgreSQL tests race two checkouts for `stock = 1`. A `CHECK (stock >= 0)` constraint and `SAVEPOINT` rollback protect inventory; an approved payment without sufficient stock is flagged for manual reconciliation.
+- **Idempotency:** replaying the same `Idempotency-Key` with the same payload returns the prior result; reusing the key with a different payload returns `409`.
+- **Card-data isolation:** the browser sends raw card data directly to the payment gateway for tokenization; the application backend receives a token, and neither PAN nor CVC is persisted in Redux or `localStorage`.
 
 ## Database Model (ERD)
 
