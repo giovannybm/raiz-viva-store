@@ -196,4 +196,101 @@ describe('Inventory settlement with PostgreSQL', () => {
     }).toEqual({ status: 'ERROR', deliveryStatus: 'CANCELLED', earlierStock: earlier.stock, laterStock: 0 });
     expectStockConflict(result, orderId, later.id);
   }, 20_000);
+
+  it('claims a single checkout graph under PostgreSQL contention without orphan rows', async () => {
+    const product = await createProduct(5);
+    const attemptKeyDigest = `digest-${randomUUID()}`;
+    const requestFingerprint = `fp-${randomUUID()}`;
+    const email = `claim-race-${randomUUID()}@example.test`;
+    const makeClaimInput = (reference: string) => ({
+      reference,
+      currency: 'COP',
+      subtotalCents: priceCents,
+      baseFeeCents: BASE_FEE_CENTS,
+      shippingFeeCents: calculateShippingCents(priceCents),
+      totalAmountCents: calculateOrderTotalCents(priceCents),
+      customer: { email, fullName: 'Race Buyer', phone: '3001234567' },
+      delivery: { address: 'Calle 100', city: 'Bogotá', department: 'Bogotá' },
+      items: [{ productId: product.id, quantity: 1, unitPriceCents: priceCents }],
+      attemptKeyDigest,
+      requestFingerprint,
+    });
+
+    const results = await Promise.all([
+      repo.claimPending(makeClaimInput(`claim-ref-a-${randomUUID()}`)),
+      repo.claimPending(makeClaimInput(`claim-ref-b-${randomUUID()}`)),
+    ]);
+
+    const winners = results.filter((r) => r.outcome === 'CLAIMED');
+    const losers = results.filter((r) => r.outcome === 'EXISTING');
+    expect(winners).toHaveLength(1);
+    expect(losers).toHaveLength(1);
+
+    const winner = winners[0]!;
+    const loser = losers[0]!;
+    expect(loser.transaction.transactionId).toBe(winner.transaction.transactionId);
+    expect(loser.transaction.reference).toBe(winner.transaction.reference);
+    expect(loser.requestFingerprint).toBe(requestFingerprint);
+    expect('attemptKeyDigest' in winner.transaction).toBe(false);
+    expect('requestFingerprint' in winner.transaction).toBe(false);
+
+    const found = await repo.findByAttemptKeyDigest(attemptKeyDigest);
+    expect(found).toMatchObject({
+      transaction: { transactionId: winner.transaction.transactionId, status: 'PENDING' },
+      requestFingerprint,
+    });
+
+    const [txCount, customerCount, deliveryCount, itemCount] = await Promise.all([
+      db.transaction.count({ where: { attemptKeyDigest } }),
+      db.customer.count({ where: { email } }),
+      db.delivery.count({ where: { customer: { email } } }),
+      db.transactionItem.count({ where: { transaction: { customer: { email } } } }),
+    ]);
+    expect({ txCount, customerCount, deliveryCount, itemCount }).toEqual({
+      txCount: 1,
+      customerCount: 1,
+      deliveryCount: 1,
+      itemCount: 1,
+    });
+  }, 20_000);
+
+  it('keeps legacy rows readable with null claim fields and does not treat unrelated unique violations as replay', async () => {
+    const product = await createProduct(5);
+    const legacyId = await placeOrder(product.id);
+    const legacyRow = await db.transaction.findUniqueOrThrow({ where: { id: legacyId } });
+    expect(legacyRow.attemptKeyDigest).toBeNull();
+    expect(legacyRow.requestFingerprint).toBeNull();
+    expect(await repo.findByIdWithDetails(legacyId)).toMatchObject({
+      transactionId: legacyId,
+      status: 'PENDING',
+    });
+
+    // Paired-nullability CHECK rejects half-populated attempt metadata at DB level.
+    await expect(
+      db.transaction.update({
+        where: { id: legacyId },
+        data: { attemptKeyDigest: `orphan-digest-${randomUUID()}` },
+      }),
+    ).rejects.toThrow();
+
+    // Unrelated unique constraint violation (duplicate reference with a distinct attemptKeyDigest)
+    // must propagate as an error rather than being treated as an idempotent replay.
+    const distinctDigest = `distinct-digest-${randomUUID()}`;
+    await expect(
+      repo.claimPending({
+        reference: legacyRow.reference,
+        currency: 'COP',
+        subtotalCents: priceCents,
+        baseFeeCents: BASE_FEE_CENTS,
+        shippingFeeCents: calculateShippingCents(priceCents),
+        totalAmountCents: calculateOrderTotalCents(priceCents),
+        customer: { email: `dup-ref-${randomUUID()}@example.test`, fullName: 'Dup Ref', phone: '3001234567' },
+        delivery: { address: 'Calle 100', city: 'Bogotá', department: 'Bogotá' },
+        items: [{ productId: product.id, quantity: 1, unitPriceCents: priceCents }],
+        attemptKeyDigest: distinctDigest,
+        requestFingerprint: `fp-${randomUUID()}`,
+      }),
+    ).rejects.toThrow();
+    expect(await repo.findByAttemptKeyDigest(distinctDigest)).toBeNull();
+  }, 20_000);
 });

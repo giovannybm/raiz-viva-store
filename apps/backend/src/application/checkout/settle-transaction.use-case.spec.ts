@@ -45,6 +45,8 @@ const approved: CheckoutResultDto = {
 function createFakeTransactionRepo(): jest.Mocked<TransactionRepositoryPort> {
   return {
     createPending: jest.fn(),
+    claimPending: jest.fn(),
+    findByAttemptKeyDigest: jest.fn(),
     attachGatewayTransactionId: jest.fn(),
     recordPendingReason: jest.fn(),
     findByIdWithDetails: jest.fn().mockResolvedValue(pending),

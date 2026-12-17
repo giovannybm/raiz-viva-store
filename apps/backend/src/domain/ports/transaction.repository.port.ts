@@ -35,6 +35,27 @@ export interface CreatePendingTransactionInput {
   readonly items: readonly CreatePendingTransactionItemInput[];
 }
 
+export interface ClaimPendingTransactionInput extends CreatePendingTransactionInput {
+  readonly attemptKeyDigest: string;
+  readonly requestFingerprint: string;
+}
+
+export interface CheckoutAttemptRecord {
+  readonly transaction: CheckoutResultDto;
+  readonly requestFingerprint: string | null;
+}
+
+export type ClaimPendingTransactionResult =
+  | {
+      readonly outcome: 'CLAIMED';
+      readonly transaction: CheckoutResultDto;
+    }
+  | {
+      readonly outcome: 'EXISTING';
+      readonly transaction: CheckoutResultDto;
+      readonly requestFingerprint: string | null;
+    };
+
 export interface SettleApprovedInput {
   readonly transactionId: string;
   readonly gatewayTransactionId?: string;
@@ -63,6 +84,12 @@ export interface TransactionRepositoryPort {
   createPending(
     input: CreatePendingTransactionInput,
   ): Promise<CheckoutResultDto>;
+  claimPending(
+    input: ClaimPendingTransactionInput,
+  ): Promise<ClaimPendingTransactionResult>;
+  findByAttemptKeyDigest(
+    attemptKeyDigest: string,
+  ): Promise<CheckoutAttemptRecord | null>;
   attachGatewayTransactionId(
     id: string,
     gatewayTransactionId: string,

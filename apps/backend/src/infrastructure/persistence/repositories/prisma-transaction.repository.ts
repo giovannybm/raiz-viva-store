@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import type { CheckoutResultDto } from '@raiz-viva/shared';
 import { PaymentGatewayUnavailableError, TransactionNotFoundError } from '../../../domain/errors/domain.error';
 import type {
+  CheckoutAttemptRecord,
+  ClaimPendingTransactionInput,
+  ClaimPendingTransactionResult,
   CreatePendingTransactionInput,
   MarkTerminalNonApprovedInput,
   SettleApprovedInput,
@@ -18,6 +21,45 @@ import { PrismaService } from '../prisma.service';
 const SETTLEMENT_ATTEMPTS = 3;
 const STOCK_EXHAUSTED_MESSAGE =
   'Insufficient stock during final settlement (concurrent purchase)';
+const ATTEMPT_KEY_UNIQUE_INDEX = 'transactions_attempt_key_digest_key';
+
+function isAttemptKeyUniqueField(value: unknown): boolean {
+  return value === 'attempt_key_digest' || value === 'attemptKeyDigest';
+}
+
+function isAttemptKeyUniqueViolation(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+    return false;
+  }
+  const meta = error.meta as Record<string, unknown> | undefined;
+  if (!meta) return false;
+
+  const target = meta.target;
+  if (Array.isArray(target)) {
+    return target.length === 1 && isAttemptKeyUniqueField(target[0]);
+  }
+  if (typeof target === 'string') {
+    return target === ATTEMPT_KEY_UNIQUE_INDEX || isAttemptKeyUniqueField(target);
+  }
+
+  const driverError = meta.driverAdapterError as {
+    cause?: {
+      constraint?: { fields?: unknown[]; name?: unknown };
+      originalMessage?: unknown;
+    };
+  } | undefined;
+  const constraint = driverError?.cause?.constraint;
+  if (Array.isArray(constraint?.fields)) {
+    return constraint.fields.length === 1 && isAttemptKeyUniqueField(constraint.fields[0]);
+  }
+  if (typeof constraint?.name === 'string') {
+    return constraint.name === ATTEMPT_KEY_UNIQUE_INDEX;
+  }
+  if (typeof driverError?.cause?.originalMessage === 'string') {
+    return driverError.cause.originalMessage.includes(`"${ATTEMPT_KEY_UNIQUE_INDEX}"`);
+  }
+  return false;
+}
 
 class ConcurrentStockExhaustedRollbackError extends Error {
   constructor(readonly productId: string) {
@@ -32,7 +74,50 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
   async createPending(
     input: CreatePendingTransactionInput,
   ): Promise<CheckoutResultDto> {
-    const { customer, delivery, items, ...amountsAndReference } = input;
+    return this.createPendingGraph(input);
+  }
+
+  async claimPending(
+    input: ClaimPendingTransactionInput,
+  ): Promise<ClaimPendingTransactionResult> {
+    try {
+      const transaction = await this.createPendingGraph(input);
+      return { outcome: 'CLAIMED', transaction };
+    } catch (error) {
+      if (!isAttemptKeyUniqueViolation(error)) throw error;
+      // The entire customer/delivery/transaction/items insert rolled back on P2002.
+      // Read the committed winner outside the failed transaction.
+      const existing = await this.findByAttemptKeyDigest(input.attemptKeyDigest);
+      if (!existing) throw error;
+      return {
+        outcome: 'EXISTING',
+        transaction: existing.transaction,
+        requestFingerprint: existing.requestFingerprint,
+      };
+    }
+  }
+
+  async findByAttemptKeyDigest(
+    attemptKeyDigest: string,
+  ): Promise<CheckoutAttemptRecord | null> {
+    const record = await this.prisma.transaction.findUnique({
+      where: { attemptKeyDigest },
+      include: TRANSACTION_DETAILS_INCLUDE,
+    });
+    if (!record) return null;
+    return {
+      transaction: mapPrismaTransactionToCheckoutResult(record),
+      requestFingerprint: record.requestFingerprint,
+    };
+  }
+
+  private async createPendingGraph(
+    input: CreatePendingTransactionInput & {
+      readonly attemptKeyDigest?: string;
+      readonly requestFingerprint?: string;
+    },
+  ): Promise<CheckoutResultDto> {
+    const { customer, delivery, items, ...amountsAndMetadata } = input;
     return this.prisma.$transaction(async (tx) => {
       const { id: customerId } = await tx.customer.create({
         data: customer,
@@ -44,7 +129,7 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
       });
       const record = await tx.transaction.create({
         data: {
-          ...amountsAndReference,
+          ...amountsAndMetadata,
           customerId,
           deliveryId,
           status: 'PENDING',
