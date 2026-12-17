@@ -36,9 +36,10 @@ export function Header() {
 
   function handleQuickCategory(category: ProductCategory | null) {
     dispatch(setCategoryFilter(category));
-    if (location.pathname !== '/') {
-      void navigate('/');
-    }
+    const target = category
+      ? `/?category=${encodeURIComponent(category)}`
+      : '/';
+    void navigate(target);
   }
 
   function handleHeaderSearchChange(value: string) {
@@ -50,10 +51,10 @@ export function Header() {
 
   return (
     <header className="sticky top-0 z-40 h-16 w-full border-b border-[#C2C8C2] bg-white/95 backdrop-blur-sm">
-      <div className="mx-auto grid h-full max-w-7xl grid-cols-3 items-center gap-2 px-4 sm:gap-4 sm:px-6 lg:px-8">
+      <div className="mx-auto grid h-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
         <nav
           aria-label="Navegación principal"
-          className="flex items-center gap-4 lg:gap-6"
+          className="flex min-w-0 items-center gap-4 lg:gap-6"
         >
           <Link
             to="/"
@@ -94,7 +95,7 @@ export function Header() {
           <Link
             to="/"
             onClick={() => dispatch(setCategoryFilter(null))}
-            className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-[2px] font-serif text-xl font-semibold uppercase tracking-[0.18em] text-[#1B1C1B] transition-opacity duration-150 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 sm:text-2xl"
+            className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-[2px] font-serif text-lg font-semibold uppercase tracking-[0.14em] text-[#1B1C1B] transition-opacity duration-150 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 sm:text-2xl sm:tracking-[0.18em]"
           >
             RAÍZ VIVA
           </Link>

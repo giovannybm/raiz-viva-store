@@ -89,7 +89,7 @@ export function CartItemRow({ item }: CartItemRowProps) {
             >
               {product.name}
             </Link>
-            <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
+            <p className="break-words text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
               {product.presentation}
             </p>
             <p className="font-mono text-xs text-[#424844] tabular-nums">

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router';
 import { RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { PRODUCT_CATEGORIES, type ProductCategory } from '@raiz-viva/shared';
 import { Button } from '@/components/ui/button';
@@ -29,14 +30,27 @@ export interface CatalogFiltersProps {
 
 function FilterFacetList() {
   const dispatch = useAppDispatch();
+  const navigate = useNavigate();
   const filters = useAppSelector(selectCatalogFilters);
   const certifications = useAppSelector(selectAvailableCertifications);
   const hasActiveFilters = useAppSelector(selectHasActiveFilters);
 
+  const handleSelectAllCategories = () => {
+    dispatch(setCategoryFilter(null));
+    void navigate('/');
+  };
+
   const handleCategoryToggle = (category: ProductCategory) => {
-    dispatch(
-      setCategoryFilter(filters.category === category ? null : category),
+    const nextCategory = filters.category === category ? null : category;
+    dispatch(setCategoryFilter(nextCategory));
+    void navigate(
+      nextCategory ? `/?category=${encodeURIComponent(nextCategory)}` : '/',
     );
+  };
+
+  const handleResetAll = () => {
+    dispatch(resetFilters());
+    void navigate('/');
   };
 
   const handleCertificationToggle = (certification: string) => {
@@ -56,7 +70,7 @@ function FilterFacetList() {
         <div className="flex flex-col gap-1.5" role="group" aria-label="Filtrar por categoría">
           <button
             type="button"
-            onClick={() => dispatch(setCategoryFilter(null))}
+            onClick={handleSelectAllCategories}
             aria-pressed={filters.category === null}
             className={cn(
               'flex min-h-[40px] w-full items-center justify-between rounded-[2px] border px-3 py-2 text-left text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 cursor-pointer',
@@ -133,7 +147,7 @@ function FilterFacetList() {
             type="button"
             variant="outline"
             className="w-full"
-            onClick={() => dispatch(resetFilters())}
+            onClick={handleResetAll}
           >
             <RotateCcw className="size-4" aria-hidden="true" />
             <span>Limpiar filtros</span>
@@ -171,7 +185,7 @@ export function CatalogFilters({ variant = 'sidebar' }: CatalogFiltersProps) {
             )}
           </Button>
         </SheetTrigger>
-        <SheetContent side="left" className="overflow-y-auto">
+        <SheetContent side="left" className="w-[85vw] max-w-[340px] overflow-y-auto sm:max-w-sm">
           <SheetHeader>
             <SheetTitle>Filtros</SheetTitle>
             <SheetDescription>

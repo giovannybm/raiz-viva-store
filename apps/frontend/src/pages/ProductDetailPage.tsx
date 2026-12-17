@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   ChevronRight,
   Minus,
   Plus,
@@ -11,6 +12,7 @@ import {
 import { toast } from 'sonner';
 import type { ProductDto } from '@raiz-viva/shared';
 import { fetchProductByIdOrSlug } from '@/api/products.api';
+import { ProductCard } from '@/components/catalog/ProductCard';
 import { StockBadge } from '@/components/catalog/StockBadge';
 import {
   Accordion,
@@ -28,7 +30,13 @@ import {
   addToCart,
   selectCartQuantityByProductId,
 } from '@/store/slices/cart.slice';
-import { selectProductByIdOrSlug } from '@/store/slices/catalog.slice';
+import {
+  fetchCatalog,
+  selectCatalogItems,
+  selectCatalogStatus,
+  selectProductByIdOrSlug,
+  setCategoryFilter,
+} from '@/store/slices/catalog.slice';
 
 function ProductDetailSkeleton() {
   return (
@@ -71,6 +79,8 @@ export function ProductDetailPage() {
   const catalogProduct = useAppSelector((state) =>
     idOrSlug ? selectProductByIdOrSlug(state, idOrSlug) : undefined,
   );
+  const catalogItems = useAppSelector(selectCatalogItems);
+  const catalogStatus = useAppSelector(selectCatalogStatus);
 
   const [fetchedProduct, setFetchedProduct] = useState<ProductDto | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(
@@ -141,9 +151,41 @@ export function ProductDetailPage() {
   }, [idOrSlug, catalogProduct, retryCount]);
 
   useEffect(() => {
+    if (catalogStatus === 'idle') {
+      void dispatch(fetchCatalog());
+    }
+  }, [catalogStatus, dispatch]);
+
+  useEffect(() => {
     setQuantity(1);
     setActiveImage(null);
   }, [product?.id]);
+
+  const relatedProducts = useMemo(() => {
+    if (!product) {
+      return [];
+    }
+    const sameCategory = catalogItems.filter(
+      (item) => item.category === product.category && item.id !== product.id,
+    );
+    if (sameCategory.length >= 3) {
+      return sameCategory.slice(0, 3);
+    }
+    const fallback = catalogItems.filter(
+      (item) =>
+        item.category !== product.category &&
+        item.id !== product.id &&
+        item.stock > 0,
+    );
+    return [...sameCategory, ...fallback].slice(0, 3);
+  }, [catalogItems, product]);
+
+  const hasOnlySameCategoryRelated = useMemo(() => {
+    if (!product || relatedProducts.length === 0) {
+      return true;
+    }
+    return relatedProducts.every((item) => item.category === product.category);
+  }, [product, relatedProducts]);
 
   if (isLoading) {
     return <ProductDetailSkeleton />;
@@ -245,6 +287,11 @@ export function ProductDetailPage() {
     });
   };
 
+  const handleCategoryClick = () => {
+    dispatch(setCategoryFilter(product.category));
+    void navigate(`/?category=${encodeURIComponent(product.category)}`);
+  };
+
   const galleryPrimary = activeImage ?? product.imageUrl;
   const apothecarySceneUrl = '/images/hero-botanical-apothecary.jpg';
 
@@ -264,7 +311,13 @@ export function ProductDetailPage() {
               Catálogo
             </Link>
             <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
-            <span>{product.category}</span>
+            <button
+              type="button"
+              onClick={handleCategoryClick}
+              className="rounded-[2px] underline-offset-4 transition-colors duration-150 hover:text-[#192F23] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 cursor-pointer"
+            >
+              {product.category}
+            </button>
             <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
             <span className="font-semibold text-[#1B1C1B]" aria-current="page">
               {product.name}
@@ -328,15 +381,15 @@ export function ProductDetailPage() {
                 />
               </button>
 
-              <div className="flex aspect-square flex-col justify-between rounded-[2px] border border-[#C2C8C2] bg-[#F5F3F1] p-3 sm:p-4">
-                <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#424844]">
+              <div className="flex aspect-square flex-col justify-between overflow-hidden rounded-[2px] border border-[#C2C8C2] bg-[#F5F3F1] p-2.5 sm:p-4">
+                <span className="font-mono text-[10px] uppercase tracking-[0.05em] text-[#424844] sm:text-[11px] sm:tracking-[0.06em]">
                   Trazabilidad
                 </span>
-                <div className="space-y-1">
-                  <p className="font-mono text-xs font-medium text-[#1B1C1B] tabular-nums">
+                <div className="min-w-0 space-y-0.5 sm:space-y-1">
+                  <p className="break-all font-mono text-[11px] font-medium leading-tight text-[#1B1C1B] tabular-nums sm:text-xs">
                     {product.batchNumber}
                   </p>
-                  <p className="text-[11px] leading-snug text-[#424844]">
+                  <p className="text-[10px] leading-snug text-[#424844] sm:text-[11px]">
                     Pureza verificada
                   </p>
                 </div>
@@ -359,9 +412,13 @@ export function ProductDetailPage() {
 
         <div className="flex flex-col gap-6">
           <div className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
+            <button
+              type="button"
+              onClick={handleCategoryClick}
+              className="block text-left text-xs font-semibold uppercase tracking-[0.06em] text-[#424844] underline-offset-4 transition-colors duration-150 hover:text-[#192F23] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 cursor-pointer"
+            >
               {product.category}
-            </p>
+            </button>
             <h1 className="font-serif text-[28px] font-semibold leading-[1.15] text-[#1B1C1B] sm:text-4xl">
               {product.name}
             </h1>
@@ -369,7 +426,7 @@ export function ProductDetailPage() {
               <StockBadge stock={product.stock} />
               <Badge
                 variant="outline"
-                className="font-normal normal-case tracking-normal text-[#424844]"
+                className="max-w-full whitespace-normal break-words text-left font-normal normal-case leading-snug tracking-normal text-[#424844]"
               >
                 {product.presentation}
               </Badge>
@@ -481,6 +538,47 @@ export function ProductDetailPage() {
           </Accordion>
         </div>
         </div>
+
+        {relatedProducts.length > 0 && (
+          <section
+            aria-labelledby="related-products-heading"
+            className="mt-12 border-t border-[#C2C8C2] pt-10"
+          >
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
+                  {product.category}
+                </p>
+                <h2
+                  id="related-products-heading"
+                  className="font-serif text-2xl font-semibold leading-[1.2] text-[#1B1C1B] sm:text-3xl"
+                >
+                  Productos relacionados
+                </h2>
+                <p className="text-sm text-[#424844]">
+                  {hasOnlySameCategoryRelated
+                    ? `Otras fórmulas botánicas de ${product.category}.`
+                    : `Más fórmulas de ${product.category} y selección botánica complementaria.`}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCategoryClick}
+                className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-medium text-[#192F23] underline-offset-4 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 cursor-pointer"
+              >
+                <span>Ver todo en {product.category}</span>
+                <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {relatedProducts.map((related) => (
+                <ProductCard key={related.id} product={related} />
+              ))}
+            </div>
+          </section>
+        )}
       </section>
     </div>
   );

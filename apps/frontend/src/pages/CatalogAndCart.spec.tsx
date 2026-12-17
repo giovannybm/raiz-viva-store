@@ -62,10 +62,27 @@ const PRODUCT_OUT_OF_STOCK: ProductDto = {
   stock: 0,
 };
 
+const PRODUCT_RELATED_ADAPTOGEN: ProductDto = {
+  id: 'prod-related-adaptogen',
+  slug: 'reishi-extracto-dual',
+  name: 'Reishi Extracto Dual Orgánico',
+  description: 'Hongo adaptógeno para inmunidad y serenidad.',
+  category: 'Adaptógenos',
+  certifications: ['Orgánico USDA', 'Vegano'],
+  activeIngredients: 'Extracto dual de Ganoderma lucidum 500 mg',
+  dosage: 'Tomar 1 cápsula en la tarde.',
+  batchNumber: 'RV-2026-04',
+  presentation: 'Frasco de vidrio ámbar x 60 cápsulas vegetales (500 mg)',
+  imageUrl: '/images/products/reishi-extracto-dual.svg',
+  priceCents: 9_500_000, // $95.000 COP
+  stock: 12,
+};
+
 const FIXTURE_PRODUCTS: ProductDto[] = [
   PRODUCT_IN_STOCK,
   PRODUCT_LOW_STOCK,
   PRODUCT_OUT_OF_STOCK,
+  PRODUCT_RELATED_ADAPTOGEN,
 ];
 
 function renderAppAt(
@@ -102,7 +119,7 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
     expect(screen.getByText(formatCOP(PRODUCT_LOW_STOCK.priceCents))).toBeInTheDocument();
     expect(screen.getByText(formatCOP(PRODUCT_OUT_OF_STOCK.priceCents))).toBeInTheDocument();
 
-    expect(screen.getByText('En stock')).toBeInTheDocument();
+    expect(screen.getAllByText('En stock').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Últimas 2 unidades')).toBeInTheDocument();
     expect(screen.getAllByText('Agotado').length).toBeGreaterThanOrEqual(1);
 
@@ -244,5 +261,71 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
       name: 'Resumen del pedido',
     });
     expect(within(summary).getByText('Gratis')).toBeInTheDocument();
+  });
+
+  it('opens Quick View drawer from catalog card and adds product to cart', async () => {
+    const user = userEvent.setup();
+    const { store } = renderAppAt('/');
+
+    const quickViewButtons = screen.getAllByRole('button', {
+      name: /vista rápida/i,
+    });
+    expect(quickViewButtons.length).toBe(FIXTURE_PRODUCTS.length);
+
+    await user.click(quickViewButtons[0]);
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(PRODUCT_IN_STOCK.name)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(PRODUCT_IN_STOCK.activeIngredients),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('link', {
+        name: /ver ficha completa del producto/i,
+      }),
+    ).toHaveAttribute('href', `/products/${PRODUCT_IN_STOCK.slug}`);
+
+    await user.click(
+      within(dialog).getByRole('button', { name: /agregar al carrito/i }),
+    );
+
+    expect(store.getState().cart.items).toEqual([
+      { productId: PRODUCT_IN_STOCK.id, quantity: 1 },
+    ]);
+  });
+
+  it('renders Related Products by category on ProductDetailPage and filters catalog when clicking breadcrumb category', async () => {
+    const user = userEvent.setup();
+    renderAppAt(`/products/${PRODUCT_IN_STOCK.slug}`);
+
+    const relatedHeading = screen.getByRole('heading', {
+      level: 2,
+      name: 'Productos relacionados',
+    });
+    const relatedSection = relatedHeading.closest('section');
+    expect(relatedSection).not.toBeNull();
+    expect(
+      within(relatedSection as HTMLElement).getByText(
+        PRODUCT_RELATED_ADAPTOGEN.name,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(relatedSection as HTMLElement).queryByText(PRODUCT_IN_STOCK.name),
+    ).not.toBeInTheDocument();
+
+    const breadcrumb = screen.getByRole('navigation', {
+      name: 'Ruta de navegación',
+    });
+    await user.click(
+      within(breadcrumb).getByRole('button', { name: PRODUCT_IN_STOCK.category }),
+    );
+
+    // Navigated to catalog filtered by Adaptógenos
+    expect(
+      screen.getByText('Pureza botánica para tu ritual diario'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(PRODUCT_IN_STOCK.name)).toBeInTheDocument();
+    expect(screen.getByText(PRODUCT_RELATED_ADAPTOGEN.name)).toBeInTheDocument();
+    expect(screen.queryByText(PRODUCT_LOW_STOCK.name)).not.toBeInTheDocument();
   });
 });

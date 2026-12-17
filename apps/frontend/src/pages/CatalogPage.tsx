@@ -1,5 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router';
 import { AlertCircle, Search, X } from 'lucide-react';
+import { PRODUCT_CATEGORIES, type ProductCategory } from '@raiz-viva/shared';
 import { CatalogFilters } from '@/components/catalog/CatalogFilters';
 import { ProductCard } from '@/components/catalog/ProductCard';
 import { Button } from '@/components/ui/button';
@@ -20,6 +22,7 @@ import {
   selectCatalogFilters,
   selectCatalogStatus,
   selectFilteredProducts,
+  setCategoryFilter,
   setSearchQuery,
   setSortOrder,
   type CatalogSortOrder,
@@ -53,16 +56,43 @@ function CatalogGridSkeleton() {
 
 export function CatalogPage() {
   const dispatch = useAppDispatch();
+  const [searchParams, setSearchParams] = useSearchParams();
   const status = useAppSelector(selectCatalogStatus);
   const error = useAppSelector(selectCatalogError);
   const filters = useAppSelector(selectCatalogFilters);
   const products = useAppSelector(selectFilteredProducts);
+  const prevCategoryParamRef = useRef<string | null>(null);
+
+  const categoryParam = searchParams.get('category');
 
   useEffect(() => {
     if (status === 'idle') {
       void dispatch(fetchCatalog());
     }
   }, [dispatch, status]);
+
+  useEffect(() => {
+    if (
+      categoryParam &&
+      (PRODUCT_CATEGORIES as readonly string[]).includes(categoryParam)
+    ) {
+      if (filters.category !== categoryParam) {
+        dispatch(setCategoryFilter(categoryParam as ProductCategory));
+      }
+    } else if (prevCategoryParamRef.current !== null && categoryParam === null) {
+      dispatch(setCategoryFilter(null));
+    }
+    prevCategoryParamRef.current = categoryParam;
+  }, [categoryParam, dispatch, filters.category]);
+
+  const handleResetFilters = () => {
+    dispatch(resetFilters());
+    if (searchParams.has('category')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('category');
+      setSearchParams(nextParams);
+    }
+  };
 
   const isLoading = status === 'loading' || status === 'idle';
   const isError = status === 'failed';
@@ -144,11 +174,11 @@ export function CatalogPage() {
                 )}
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex w-full items-center gap-3 sm:w-auto">
                 <span className="hidden text-xs font-medium text-[#424844] sm:inline">
                   Ordenar por:
                 </span>
-                <div className="w-[200px] sm:w-[220px]">
+                <div className="w-full sm:w-[220px]">
                   <Select
                     value={filters.sort}
                     onValueChange={(value) =>
@@ -208,7 +238,7 @@ export function CatalogPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => dispatch(resetFilters())}
+                  onClick={handleResetFilters}
                 >
                   Limpiar filtros
                 </Button>
