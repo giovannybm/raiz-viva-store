@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "concurrently -n shared,api,web -c cyan,green,magenta \"pnpm --filter @raiz-viva/shared dev\" \"pnpm --filter @raiz-viva/backend dev\" \"pnpm --filter @raiz-viva/frontend dev\"",
     "build": "pnpm --filter @raiz-viva/shared build && pnpm --filter @raiz-viva/backend build && pnpm --filter @raiz-viva/frontend build",
-    "test": "pnpm --filter @raiz-viva/backend test",
+    "test": "pnpm --filter @raiz-viva/backend test && pnpm --filter @raiz-viva/frontend test",
     "db:up": "(docker compose version >/dev/null 2>&1 && docker compose up -d) || docker-compose up -d",
     "db:migrate": "pnpm --filter @raiz-viva/backend exec prisma migrate dev",
     "db:seed": "pnpm --filter @raiz-viva/backend exec prisma db seed",
