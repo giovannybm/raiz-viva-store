@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
@@ -108,6 +108,10 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
     window.localStorage.clear();
   });
 
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('renders COP prices, stock badges, disables out-of-stock CTA, and filters/resets catalog', async () => {
     const user = userEvent.setup();
     renderAppAt('/');
@@ -205,7 +209,22 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
     expect(checkoutButton).toBeDisabled();
   });
 
-  it('displays exact COP breakdown on /cart and opens Phase 4 placeholder dialog', async () => {
+  it('displays exact COP breakdown on /cart and opens Phase 4 CheckoutModal at Step 1', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            acceptanceToken: 'acc_tok_test',
+            acceptancePermalink: 'https://example.com/terms',
+            personalDataAuthToken: 'pers_tok_test',
+            personalDataAuthPermalink: 'https://example.com/privacy',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
     const user = userEvent.setup();
     renderAppAt('/cart', [
       { productId: PRODUCT_IN_STOCK.id, quantity: 1 },
@@ -233,18 +252,19 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
 
     await user.click(checkoutButton);
 
+    const dialog = await screen.findByRole('dialog');
     expect(
-      screen.getByText('Pago con tarjeta disponible en la siguiente fase'),
+      within(dialog).getByRole('heading', { name: 'Datos del cliente y envío' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(
-        /El formulario de entrega y pago con tarjeta de crédito se conectará directamente a este botón en la Fase 4\./i,
-      ),
+      within(dialog).getByRole('heading', { name: 'Pago con tarjeta de crédito' }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Entendido' }));
+    await user.click(
+      within(dialog).getByRole('button', { name: /volver al carrito/i }),
+    );
     expect(
-      screen.queryByText('Pago con tarjeta disponible en la siguiente fase'),
+      screen.queryByRole('heading', { name: 'Datos del cliente y envío' }),
     ).not.toBeInTheDocument();
   });
 

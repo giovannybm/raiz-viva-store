@@ -127,6 +127,7 @@ export function CheckoutModal() {
   const pendingSubmissionRef = useRef<PendingSubmissionRecord | null>(null);
   const hasSubmittedCurrentKeyRef = useRef(false);
   const autoPollCountRef = useRef(0);
+  const reconciledTxIdRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -205,6 +206,7 @@ export function CheckoutModal() {
       }
 
       if (result.status === TransactionStatus.PENDING) {
+        reconciledTxIdRef.current = result.transactionId;
         dispatch(setActiveTransactionId(result.transactionId));
         dispatch(setLastCheckoutResult(result));
         setOutcomeView({
@@ -313,11 +315,16 @@ export function CheckoutModal() {
 
   // Reload recovery: if mounted/opened at Step 3 with persisted activeTransactionId, query authoritative status
   useEffect(() => {
-    if (!isOpen || step !== 3 || !activeTransactionId || outcomeView !== null) {
+    if (!isOpen || !activeTransactionId) {
+      reconciledTxIdRef.current = null;
+      return;
+    }
+    if (step !== 3 || reconciledTxIdRef.current === activeTransactionId) {
       return;
     }
 
     let cancelled = false;
+    reconciledTxIdRef.current = activeTransactionId;
     autoPollCountRef.current = 0;
 
     setOutcomeView({
@@ -347,7 +354,6 @@ export function CheckoutModal() {
     isOpen,
     step,
     activeTransactionId,
-    outcomeView,
     applyCheckoutResult,
     handleCheckoutApiError,
   ]);
