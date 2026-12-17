@@ -46,6 +46,7 @@ function createFakeTransactionRepo(): jest.Mocked<TransactionRepositoryPort> {
   return {
     createPending: jest.fn(),
     attachGatewayTransactionId: jest.fn(),
+    recordPendingReason: jest.fn(),
     findByIdWithDetails: jest.fn().mockResolvedValue(pending),
     findByGatewayTransactionId: jest.fn(),
     findByReferenceWithDetails: jest.fn(),
