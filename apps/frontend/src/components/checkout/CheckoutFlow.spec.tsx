@@ -187,6 +187,7 @@ async function fillStep1Form(
 describe('CheckoutModal End-to-End Behavioral Flows', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    vi.stubEnv('VITE_API_BASE_URL', '/api/v1');
     vi.stubEnv('VITE_PAYMENT_GATEWAY_URL', GATEWAY_URL);
     vi.stubEnv('VITE_PAYMENT_PUBLIC_KEY', GATEWAY_PUBLIC_KEY);
     vi.stubEnv('VITE_PAYMENT_ENV', 'sandbox');

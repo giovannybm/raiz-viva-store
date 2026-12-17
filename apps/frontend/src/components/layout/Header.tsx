@@ -113,7 +113,7 @@ export function Header() {
               onChange={(event) => handleHeaderSearchChange(event.target.value)}
               placeholder="Buscar botánicos..."
               aria-label="Buscar botánicos"
-              className="h-9 w-full rounded-[2px] border border-[#C2C8C2] bg-[#F5F3F1] pl-9 pr-3 text-xs text-[#1B1C1B] placeholder:text-[#424844] focus:border-[#192F23] focus:outline-none focus:ring-1 focus:ring-[#192F23]"
+              className="h-9 w-full rounded-[2px] border border-[#C2C8C2] bg-[#F5F3F1] pl-9 pr-3 text-xs font-medium text-[#1B1C1B] placeholder:font-normal placeholder:text-[#8C938E] focus:border-[#192F23] focus:outline-none focus:ring-1 focus:ring-[#192F23]"
             />
           </label>
 
