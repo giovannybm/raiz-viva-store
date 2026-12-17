@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Semillas de Chía Orgánica Negra">
+  <rect width="400" height="400" rx="28" fill="#F7F4EE"/>
+  <circle cx="200" cy="196" r="140" fill="#E8EEE5"/>
+  <path d="M138 118 L262 118 L272 284 C272 292, 266 296, 258 296 L142 296 C134 296, 128 292, 128 284 Z" fill="#D9C6A5"/>
+  <rect x="138" y="118" width="124" height="24" rx="4" fill="#C88A3B"/>
+  <rect x="152" y="164" width="96" height="96" rx="14" fill="#F7F4EE"/>
+  <g fill="#2D5A27">
+    <ellipse cx="182" cy="196" rx="6" ry="9" transform="rotate(-20 182 196)"/>
+    <ellipse cx="202" cy="190" rx="6" ry="9" transform="rotate(15 202 190)"/>
+    <ellipse cx="220" cy="202" rx="6" ry="9" transform="rotate(-10 220 202)"/>
+    <ellipse cx="188" cy="222" rx="6" ry="9" transform="rotate(25 188 222)"/>
+    <ellipse cx="212" cy="226" rx="6" ry="9" transform="rotate(-15 212 226)"/>
+  </g>
+  <text x="200" y="336" text-anchor="middle" font-family="Georgia, serif" font-size="18" fill="#2D5A27" letter-spacing="1">SEMILLAS DE CHÍA</text>
+  <text x="200" y="358" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#6B7A67" letter-spacing="2">DESPENSA VIVA • RAÍZ VIVA</text>
+</svg>

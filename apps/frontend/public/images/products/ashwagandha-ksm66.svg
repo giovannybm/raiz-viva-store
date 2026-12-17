@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Ashwagandha KSM-66 Orgánica">
+  <rect width="400" height="400" rx="28" fill="#F7F4EE"/>
+  <circle cx="200" cy="200" r="142" fill="#E8EFE5"/>
+  <path d="M98 292 C125 245, 165 220, 200 220 C235 220, 275 245, 302 292" fill="none" stroke="#8FA88B" stroke-width="6" stroke-linecap="round" opacity="0.5"/>
+  <rect x="148" y="132" width="104" height="156" rx="18" fill="#8C5327"/>
+  <rect x="166" y="102" width="68" height="32" rx="6" fill="#2D5A27"/>
+  <rect x="158" y="168" width="84" height="84" rx="10" fill="#F7F4EE"/>
+  <path d="M200 184 C186 196, 184 212, 200 226 C216 212, 214 196, 200 184 Z" fill="#2D5A27"/>
+  <path d="M200 194 L200 232" stroke="#F7F4EE" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M180 238 L220 238" stroke="#C88A3B" stroke-width="3" stroke-linecap="round"/>
+  <path d="M120 264 C132 246, 144 252, 152 268" fill="none" stroke="#2D5A27" stroke-width="4" stroke-linecap="round"/>
+  <path d="M280 264 C268 246, 256 252, 248 268" fill="none" stroke="#2D5A27" stroke-width="4" stroke-linecap="round"/>
+  <text x="200" y="336" text-anchor="middle" font-family="Georgia, serif" font-size="18" fill="#2D5A27" letter-spacing="1">ASHWAGANDHA KSM-66</text>
+  <text x="200" y="358" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#6B7A67" letter-spacing="2">ADAPTÓGENOS • RAÍZ VIVA</text>
+</svg>

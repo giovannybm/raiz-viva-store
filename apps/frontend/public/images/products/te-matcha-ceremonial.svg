@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Té Matcha Ceremonial Uji">
+  <rect width="400" height="400" rx="28" fill="#F7F4EE"/>
+  <circle cx="200" cy="196" r="140" fill="#E4EFE0"/>
+  <path d="M118 198 C118 256, 152 282, 200 282 C248 282, 282 256, 282 198 Z" fill="#2D5A27"/>
+  <ellipse cx="200" cy="198" rx="82" ry="22" fill="#5D8C47"/>
+  <ellipse cx="200" cy="198" rx="68" ry="14" fill="#77A95E"/>
+  <path d="M180 156 C174 138, 188 124, 182 108" fill="none" stroke="#8FA88B" stroke-width="4" stroke-linecap="round"/>
+  <path d="M204 152 C198 134, 212 120, 206 102" fill="none" stroke="#8FA88B" stroke-width="4" stroke-linecap="round"/>
+  <path d="M226 158 C220 142, 232 130, 228 116" fill="none" stroke="#8FA88B" stroke-width="4" stroke-linecap="round"/>
+  <rect x="164" y="280" width="72" height="12" rx="6" fill="#C88A3B"/>
+  <text x="200" y="336" text-anchor="middle" font-family="Georgia, serif" font-size="18" fill="#2D5A27" letter-spacing="1">TÉ MATCHA CEREMONIAL</text>
+  <text x="200" y="358" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#6B7A67" letter-spacing="2">INFUSIONES &amp; TÉ • RAÍZ VIVA</text>
+</svg>

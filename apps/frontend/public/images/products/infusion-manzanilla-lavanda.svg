@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Infusión Manzanilla y Lavanda">
+  <rect width="400" height="400" rx="28" fill="#F7F4EE"/>
+  <circle cx="200" cy="196" r="140" fill="#ECEAE3"/>
+  <path d="M168 274 C174 220, 180 176, 174 130" fill="none" stroke="#2D5A27" stroke-width="5" stroke-linecap="round"/>
+  <path d="M234 274 C228 224, 222 184, 232 140" fill="none" stroke="#2D5A27" stroke-width="5" stroke-linecap="round"/>
+  <g fill="#FFFFFF" stroke="#8FA88B" stroke-width="2">
+    <ellipse cx="174" cy="112" rx="10" ry="20"/>
+    <ellipse cx="174" cy="148" rx="10" ry="20"/>
+    <ellipse cx="156" cy="130" rx="20" ry="10"/>
+    <ellipse cx="192" cy="130" rx="20" ry="10"/>
+  </g>
+  <circle cx="174" cy="130" r="13" fill="#C88A3B"/>
+  <g fill="#7C6A96">
+    <ellipse cx="232" cy="126" rx="8" ry="11"/>
+    <ellipse cx="222" cy="146" rx="8" ry="10"/>
+    <ellipse cx="242" cy="146" rx="8" ry="10"/>
+    <ellipse cx="224" cy="168" rx="8" ry="10"/>
+    <ellipse cx="240" cy="168" rx="8" ry="10"/>
+    <ellipse cx="232" cy="188" rx="7" ry="9"/>
+  </g>
+  <path d="M142 276 L258 276" stroke="#C88A3B" stroke-width="4" stroke-linecap="round"/>
+  <text x="200" y="336" text-anchor="middle" font-family="Georgia, serif" font-size="18" fill="#2D5A27" letter-spacing="1">MANZANILLA &amp; LAVANDA</text>
+  <text x="200" y="358" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#6B7A67" letter-spacing="2">INFUSIONES &amp; TÉ • RAÍZ VIVA</text>
+</svg>

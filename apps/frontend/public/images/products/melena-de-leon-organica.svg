@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Melena de León Orgánica">
+  <rect width="400" height="400" rx="28" fill="#F7F4EE"/>
+  <circle cx="200" cy="196" r="140" fill="#EAECE4"/>
+  <ellipse cx="200" cy="212" rx="76" ry="62" fill="#FFFDF8" stroke="#C88A3B" stroke-width="4"/>
+  <path d="M148 206 C148 240, 158 264, 166 274 M172 198 C172 242, 180 268, 186 280 M200 192 C200 242, 200 270, 200 284 M228 198 C228 242, 220 268, 214 280 M252 206 C252 240, 242 264, 234 274" stroke="#8FA88B" stroke-width="5" stroke-linecap="round"/>
+  <path d="M168 164 C180 144, 220 144, 232 164" fill="none" stroke="#2D5A27" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="154" cy="144" r="8" fill="#8FA88B" opacity="0.7"/>
+  <circle cx="246" cy="144" r="6" fill="#C88A3B" opacity="0.7"/>
+  <text x="200" y="336" text-anchor="middle" font-family="Georgia, serif" font-size="18" fill="#2D5A27" letter-spacing="1">MELENA DE LEÓN</text>
+  <text x="200" y="358" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#6B7A67" letter-spacing="2">ADAPTÓGENOS • RAÍZ VIVA</text>
+</svg>
