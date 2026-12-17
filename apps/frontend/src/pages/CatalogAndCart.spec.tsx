@@ -1,0 +1,246 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Provider } from 'react-redux';
+import { MemoryRouter } from 'react-router';
+import {
+  BASE_FEE_CENTS,
+  SHIPPING_FEE_CENTS,
+  type ProductDto,
+} from '@raiz-viva/shared';
+import { App } from '@/App';
+import { formatCOP } from '@/lib/format-currency';
+import { createAppStore } from '@/store';
+import type { CartIntentItem } from '@/store/cart-persistence';
+import { fetchCatalog } from '@/store/slices/catalog.slice';
+
+const PRODUCT_IN_STOCK: ProductDto = {
+  id: 'prod-in-stock',
+  slug: 'ashwagandha-ksm66',
+  name: 'Ashwagandha KSM-66 Orgánica',
+  description: 'Extracto estandarizado de raíz adaptógena para equilibrio diario.',
+  category: 'Adaptógenos',
+  certifications: ['Orgánico USDA', 'Vegano'],
+  activeIngredients: 'Extracto de raíz de Withania somnifera 600 mg',
+  dosage: 'Tomar 1 cápsula en la mañana con agua.',
+  batchNumber: 'RV-2026-01',
+  presentation: '60 cápsulas',
+  imageUrl: '/images/products/ashwagandha-ksm66.svg',
+  priceCents: 8_900_000, // $89.000 COP
+  stock: 8,
+};
+
+const PRODUCT_LOW_STOCK: ProductDto = {
+  id: 'prod-low-stock',
+  slug: 'te-matcha-ceremonial',
+  name: 'Té Matcha Ceremonial Uji',
+  description: 'Polvo fino de hojas jóvenes cultivadas a la sombra.',
+  category: 'Infusiones & Té',
+  certifications: ['Orgánico USDA'],
+  activeIngredients: 'Camellia sinensis grado ceremonial 100%',
+  dosage: 'Batir 1 cucharadita en 150 ml de agua a 75 °C.',
+  batchNumber: 'RV-2026-02',
+  presentation: 'Lata 50g',
+  imageUrl: '/images/products/te-matcha-ceremonial.svg',
+  priceCents: 6_400_000, // $64.000 COP
+  stock: 2,
+};
+
+const PRODUCT_OUT_OF_STOCK: ProductDto = {
+  id: 'prod-out-of-stock',
+  slug: 'magnesio-bisglicinato',
+  name: 'Magnesio Bisglicinato Puro',
+  description: 'Mineral quelado de alta absorción para descanso nocturno.',
+  category: 'Minerales',
+  certifications: ['Sin Gluten'],
+  activeIngredients: 'Bisglicinato de magnesio elemental 300 mg',
+  dosage: 'Tomar 2 cápsulas antes de dormir.',
+  batchNumber: 'RV-2026-03',
+  presentation: '90 cápsulas',
+  imageUrl: '/images/products/magnesio-bisglicinato.svg',
+  priceCents: 7_200_000, // $72.000 COP
+  stock: 0,
+};
+
+const FIXTURE_PRODUCTS: ProductDto[] = [
+  PRODUCT_IN_STOCK,
+  PRODUCT_LOW_STOCK,
+  PRODUCT_OUT_OF_STOCK,
+];
+
+function renderAppAt(
+  initialEntry: string,
+  preloadedCart: CartIntentItem[] = [],
+) {
+  const store = createAppStore(preloadedCart);
+  store.dispatch(fetchCatalog.fulfilled(FIXTURE_PRODUCTS, 'test-req', undefined));
+
+  const view = render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <App />
+      </MemoryRouter>
+    </Provider>,
+  );
+
+  return { store, ...view };
+}
+
+describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('renders COP prices, stock badges, disables out-of-stock CTA, and filters/resets catalog', async () => {
+    const user = userEvent.setup();
+    renderAppAt('/');
+
+    expect(screen.getByText('Catálogo Botánico')).toBeInTheDocument();
+    expect(screen.getByText(formatCOP(PRODUCT_IN_STOCK.priceCents))).toBeInTheDocument();
+    expect(screen.getByText(formatCOP(PRODUCT_LOW_STOCK.priceCents))).toBeInTheDocument();
+    expect(screen.getByText(formatCOP(PRODUCT_OUT_OF_STOCK.priceCents))).toBeInTheDocument();
+
+    expect(screen.getByText('En stock')).toBeInTheDocument();
+    expect(screen.getByText('Últimas 2 unidades')).toBeInTheDocument();
+    expect(screen.getAllByText('Agotado').length).toBeGreaterThanOrEqual(1);
+
+    const outOfStockHeading = screen.getByRole('link', {
+      name: PRODUCT_OUT_OF_STOCK.name,
+    });
+    const outOfStockCard = outOfStockHeading.closest('article') ?? outOfStockHeading.closest('[data-slot="card"]');
+    expect(outOfStockCard).not.toBeNull();
+    const outOfStockButton = within(outOfStockCard as HTMLElement).getByRole('button', {
+      name: /agotado|agregar al carrito/i,
+    });
+    expect(outOfStockButton).toBeDisabled();
+
+    // Filter by keyword
+    const searchInput = screen.getByLabelText('Buscar productos');
+    await user.type(searchInput, 'Matcha');
+
+    expect(screen.getByText(PRODUCT_LOW_STOCK.name)).toBeInTheDocument();
+    expect(screen.queryByText(PRODUCT_IN_STOCK.name)).not.toBeInTheDocument();
+
+    // Filter to empty state and reset
+    await user.clear(searchInput);
+    await user.type(searchInput, 'inexistente-xyz');
+    expect(screen.getByText('No encontramos productos')).toBeInTheDocument();
+
+    const clearButtons = screen.getAllByRole('button', {
+      name: /limpiar filtros/i,
+    });
+    await user.click(clearButtons[0]);
+
+    expect(screen.getByText(PRODUCT_IN_STOCK.name)).toBeInTheDocument();
+    expect(screen.getByText(PRODUCT_LOW_STOCK.name)).toBeInTheDocument();
+    expect(screen.getByText(PRODUCT_OUT_OF_STOCK.name)).toBeInTheDocument();
+
+    // Filter by category (sidebar button)
+    const categoryButton = screen.getByRole('button', { name: 'Adaptógenos' });
+    await user.click(categoryButton);
+
+    expect(screen.getByText(PRODUCT_IN_STOCK.name)).toBeInTheDocument();
+    expect(screen.queryByText(PRODUCT_LOW_STOCK.name)).not.toBeInTheDocument();
+  });
+
+  it('renders product detail botanical metadata and caps quantity stepper at live stock', async () => {
+    const user = userEvent.setup();
+    renderAppAt(`/products/${PRODUCT_LOW_STOCK.slug}`);
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: PRODUCT_LOW_STOCK.name }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(PRODUCT_LOW_STOCK.activeIngredients)).toBeInTheDocument();
+
+    // Open accordion panels for dosage and batch number
+    await user.click(screen.getByRole('button', { name: /dosis sugerida/i }));
+    expect(screen.getByText(PRODUCT_LOW_STOCK.dosage)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: /lote y trazabilidad/i }),
+    );
+    expect(
+      screen.getByText(new RegExp(PRODUCT_LOW_STOCK.batchNumber)),
+    ).toBeInTheDocument();
+
+    // Quantity stepper starts at 1 and caps at stock = 2
+    const incrementButton = screen.getByRole('button', {
+      name: /aumentar cantidad/i,
+    });
+    expect(incrementButton).toBeEnabled();
+
+    await user.click(incrementButton);
+    expect(incrementButton).toBeDisabled();
+    expect(
+      screen.getByText(/Máximo disponible en inventario \(2 uds\.\)/i),
+    ).toBeInTheDocument();
+  });
+
+  it('disables checkout CTA when cart is empty and displays empty state', () => {
+    renderAppAt('/cart');
+
+    expect(screen.getByText('Tu carrito está vacío')).toBeInTheDocument();
+    const checkoutButton = screen.getByRole('button', {
+      name: /pagar con tarjeta de crédito/i,
+    });
+    expect(checkoutButton).toBeDisabled();
+  });
+
+  it('displays exact COP breakdown on /cart and opens Phase 4 placeholder dialog', async () => {
+    const user = userEvent.setup();
+    renderAppAt('/cart', [
+      { productId: PRODUCT_IN_STOCK.id, quantity: 1 },
+    ]);
+
+    const summary = screen.getByRole('complementary', {
+      name: 'Resumen del pedido',
+    });
+
+    const expectedSubtotal = PRODUCT_IN_STOCK.priceCents; // $89.000 COP
+    const expectedTotal = expectedSubtotal + BASE_FEE_CENTS + SHIPPING_FEE_CENTS; // $104.000 COP
+
+    expect(within(summary).getByText('Subtotal')).toBeInTheDocument();
+    expect(within(summary).getByText(formatCOP(expectedSubtotal))).toBeInTheDocument();
+    expect(within(summary).getByText('Tarifa base')).toBeInTheDocument();
+    expect(within(summary).getByText(formatCOP(BASE_FEE_CENTS))).toBeInTheDocument();
+    expect(within(summary).getByText('Envío ecológico')).toBeInTheDocument();
+    expect(within(summary).getByText(formatCOP(SHIPPING_FEE_CENTS))).toBeInTheDocument();
+    expect(within(summary).getByText(formatCOP(expectedTotal))).toBeInTheDocument();
+
+    const checkoutButton = within(summary).getByRole('button', {
+      name: /pagar con tarjeta de crédito/i,
+    });
+    expect(checkoutButton).toBeEnabled();
+
+    await user.click(checkoutButton);
+
+    expect(
+      screen.getByText('Pago con tarjeta disponible en la siguiente fase'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /El formulario de entrega y pago con tarjeta de crédito se conectará directamente a este botón en la Fase 4\./i,
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Entendido' }));
+    expect(
+      screen.queryByText('Pago con tarjeta disponible en la siguiente fase'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows free shipping banner reached and Gratis shipping when subtotal >= $150.000 COP', () => {
+    renderAppAt('/cart', [
+      { productId: PRODUCT_IN_STOCK.id, quantity: 2 }, // $178.000 COP
+    ]);
+
+    expect(
+      screen.getByText('¡Tienes envío ecológico gratis en este pedido!'),
+    ).toBeInTheDocument();
+
+    const summary = screen.getByRole('complementary', {
+      name: 'Resumen del pedido',
+    });
+    expect(within(summary).getByText('Gratis')).toBeInTheDocument();
+  });
+});
