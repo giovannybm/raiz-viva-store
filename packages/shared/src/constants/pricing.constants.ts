@@ -14,3 +14,10 @@ export function calculateShippingCents(subtotalCents: number): number {
   }
   return SHIPPING_FEE_CENTS;
 }
+
+export function calculateOrderTotalCents(subtotalCents: number): number {
+  if (subtotalCents <= 0) {
+    return 0;
+  }
+  return subtotalCents + BASE_FEE_CENTS + calculateShippingCents(subtotalCents);
+}

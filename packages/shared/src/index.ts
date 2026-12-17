@@ -5,6 +5,7 @@ export {
   FREE_SHIPPING_THRESHOLD_CENTS,
   PRICES_INCLUDE_IVA,
   calculateShippingCents,
+  calculateOrderTotalCents,
 } from './constants/pricing.constants.js';
 
 export { TransactionStatus } from './enums/transaction-status.enum.js';
