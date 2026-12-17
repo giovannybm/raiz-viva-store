@@ -81,14 +81,20 @@ export class ProcessCheckoutUseCase {
           integritySignature: computeIntegritySignature({ reference, amountInCents: totalAmountCents, currency: CURRENCY, integritySecret }),
         });
       } catch (error) {
-        const statusMessage = error instanceof GatewayTimeoutError ? 'GATEWAY_TIMEOUT'
-          : error instanceof PaymentFailedError ? 'PAYMENT_FAILED' : 'PAYMENT_GATEWAY_UNAVAILABLE';
-        const settled = await this.settle.execute({ transactionId, status: 'ERROR', statusMessage });
-        return !settled.ok || statusMessage !== 'PAYMENT_GATEWAY_UNAVAILABLE' || settled.value.status !== 'ERROR'
-          ? settled : err(new PaymentGatewayUnavailableError());
+        if (error instanceof PaymentFailedError) {
+          return await this.settle.execute({
+            transactionId, status: 'ERROR', statusMessage: 'PAYMENT_FAILED',
+          });
+        }
+        const pendingReason = error instanceof GatewayTimeoutError
+          ? 'GATEWAY_TIMEOUT'
+          : 'PAYMENT_CONFIRMATION_PENDING';
+        return ok(await this.transactions.recordPendingReason(transactionId, pendingReason));
       }
 
-      if (!matchesPayment(pending, created)) return err(new PaymentGatewayUnavailableError());
+      if (!matchesPayment(pending, created)) {
+        return ok(await this.transactions.recordPendingReason(transactionId, 'PAYMENT_CONFIRMATION_PENDING'));
+      }
       const gatewayId = created.gatewayTransactionId;
       const attached = await this.transactions.attachGatewayTransactionId(transactionId, gatewayId);
       if (attached.status !== 'PENDING') return ok(attached);

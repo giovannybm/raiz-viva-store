@@ -182,23 +182,24 @@ export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
           throw new GatewayTransportFailure();
         }
       }, {
-        maxAttempts: 3,
+        maxAttempts: isWrite ? 1 : 3,
         baseDelayMs: 250,
         maxDelayMs: 2000,
         clock: this.clock,
         shouldRetry: (error) => {
+          // Never repeat a non-idempotent transaction creation: neither bare 429/503 nor transport errors prove non-creation.
+          if (isWrite) return false;
           if (error instanceof GatewayHttpFailure) {
-            return error.status === 429 || (isWrite ? error.status === 503 : error.status >= 500 && error.status < 600);
+            return error.status === 429 || (error.status >= 500 && error.status < 600);
           }
-          // A transport failure is ambiguous for a non-idempotent transaction creation.
-          return !isWrite && error instanceof GatewayTransportFailure;
+          return error instanceof GatewayTransportFailure;
         },
         onRetry: (_, __, error) => this.logFailure(endpoint, attempt, error, reference),
       });
     } catch (error) {
       this.logFailure(endpoint, attempt, error, reference);
       if (isWrite && error instanceof GatewayTransportFailure) throw new GatewayTimeoutError();
-      if (isWrite && error instanceof GatewayHttpFailure && error.status >= 400 && error.status < 500 && error.status !== 429) {
+      if (isWrite && error instanceof GatewayHttpFailure && (error.status === 400 || error.status === 422)) {
         throw new PaymentFailedError();
       }
       throw new PaymentGatewayUnavailableError();

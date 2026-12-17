@@ -67,6 +67,10 @@ export interface TransactionRepositoryPort {
     id: string,
     gatewayTransactionId: string,
   ): Promise<CheckoutResultDto>;
+  recordPendingReason(
+    id: string,
+    statusMessage: string,
+  ): Promise<CheckoutResultDto>;
   findByIdWithDetails(id: string): Promise<CheckoutResultDto | null>;
   findByGatewayTransactionId(
     gatewayTransactionId: string,

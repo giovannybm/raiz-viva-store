@@ -90,6 +90,19 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
     }
   }
 
+  async recordPendingReason(
+    id: string,
+    statusMessage: string,
+  ): Promise<CheckoutResultDto> {
+    return this.withSettlementRetry(async (tx) => {
+      await tx.transaction.updateMany({
+        where: { id, status: 'PENDING', gatewayTransactionId: null },
+        data: { statusMessage },
+      });
+      return this.requireDetails(tx, id);
+    });
+  }
+
   findByIdWithDetails(id: string): Promise<CheckoutResultDto | null> {
     return this.findDetails(this.prisma, { id });
   }

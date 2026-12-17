@@ -262,3 +262,139 @@ describe('Checkout API with PostgreSQL', () => {
     expect(await stock()).toBe(startingStock);
   });
 });
+
+describe('Checkout recovery with real gateway adapter and PostgreSQL', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let productId: string;
+  let customerEmail: string;
+  let fetchSpy: jest.SpiedFunction<typeof fetch>;
+  const oldEnv = new Map<string, string | undefined>();
+  const suiteEnv = {
+    PAYMENT_GATEWAY_URL: 'https://gateway.example.test/v1',
+    PAYMENT_PUBLIC_KEY: 'fixture-pub-key',
+    PAYMENT_PRIVATE_KEY: 'fixture-priv-key',
+    PAYMENT_INTEGRITY_SECRET: integrity,
+    PAYMENT_EVENTS_SECRET: events,
+    PAYMENT_POLL_BASE_DELAY_MS: '1',
+    PAYMENT_POLL_MAX_DELAY_MS: '5',
+    PAYMENT_POLL_MAX_ATTEMPTS: '2',
+  };
+
+  beforeAll(async () => {
+    for (const [key, value] of Object.entries(suiteEnv)) {
+      oldEnv.set(key, process.env[key]);
+      process.env[key] = value;
+    }
+    fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValue(
+      new Error('Unexpected outbound request in checkout recovery suite'),
+    );
+    const { AppModule } = await import('../src/app.module');
+    const { configureApp } = await import('../src/main');
+    const dbUrl = URL.parse(process.env.DATABASE_URL ?? '');
+    if (!dbUrl || !['localhost', '127.0.0.1', '[::1]'].includes(dbUrl.hostname) ||
+        dbUrl.searchParams.has('host') || dbUrl.searchParams.has('hostaddr')) {
+      throw new Error('Checkout recovery e2e requires a local PostgreSQL test database');
+    }
+    const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = module.createNestApplication();
+    configureApp(app);
+    await app.listen(0, '127.0.0.1');
+    prisma = app.get(PrismaService);
+  });
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    fetchSpy.mockRejectedValue(new Error('Unexpected outbound request in checkout recovery suite'));
+    customerEmail = `recovery-${randomUUID()}@example.test`;
+    const suffix = randomUUID().slice(0, 8);
+    const created = await prisma.product.create({
+      data: {
+        name: `Suite Recovery Product ${suffix}`,
+        slug: `suite-recovery-${suffix}`,
+        description: 'Isolated recovery fixture product',
+        category: 'Infusiones',
+        priceCents: 2_500_000,
+        stock: 10,
+        imageUrl: 'https://example.test/product.jpg',
+        activeIngredients: 'Manzanilla',
+        dosage: '1 taza diaria',
+        presentation: 'Frasco 100g',
+        batchNumber: `RV-SUITE-${suffix}`,
+      },
+      select: { id: true },
+    });
+    productId = created.id;
+  });
+
+  afterEach(async () => {
+    if (prisma) {
+      await prisma.$transaction(async (tx) => {
+        const customers = await tx.customer.findMany({ where: { email: customerEmail }, select: { id: true } });
+        const owned = { customerId: { in: customers.map(({ id }) => id) } };
+        await tx.transaction.deleteMany({ where: owned });
+        await tx.delivery.deleteMany({ where: owned });
+        await tx.customer.deleteMany({ where: { email: customerEmail } });
+        if (productId) {
+          await tx.product.deleteMany({ where: { id: productId } });
+        }
+      });
+    }
+  });
+
+  afterAll(async () => {
+    try {
+      await app?.close();
+    } finally {
+      fetchSpy?.mockRestore();
+      for (const [key, value] of oldEnv) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  const api = () => request(app.getHttpServer());
+  const checkoutPayload = (): CreateCheckoutRequestDto => ({
+    items: [{ productId, quantity: 2 }],
+    customer: { fullName: 'Recovery Buyer', email: customerEmail, phone: '3001234567' },
+    delivery: { address: 'Calle 100 #10-20', city: 'Bogotá', department: 'Bogotá' },
+    cardToken: 'fixture-card-token',
+    installments: 1,
+    acceptanceToken: acceptance.acceptanceToken,
+    acceptPersonalAuth: acceptance.personalDataAuthToken,
+  });
+
+  it('recovers the persisted checkout after a bare 503', async () => {
+    fetchSpy.mockResolvedValueOnce(new Response('raw upstream overload body', { status: 503 }));
+
+    const response = await api().post(checkoutRoute).send(checkoutPayload()).expect(201);
+    const result = checkoutResultSchema.parse(response.body);
+
+    expect(result).toMatchObject({
+      status: 'PENDING',
+      gatewayTransactionId: null,
+      statusMessage: 'PAYMENT_CONFIRMATION_PENDING',
+      delivery: { status: 'PENDING' },
+    });
+    expect(response.text).not.toContain('raw upstream overload body');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe('https://gateway.example.test/v1/transactions');
+    expect(fetchSpy.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', redirect: 'manual' });
+
+    const statusResponse = await api().get(txnRoute(result.transactionId)).expect(200);
+    expect(statusResponse.body).toMatchObject({
+      transactionId: result.transactionId,
+      status: 'PENDING',
+      gatewayTransactionId: null,
+      statusMessage: 'PAYMENT_CONFIRMATION_PENDING',
+      delivery: { status: 'PENDING' },
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    const product = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
+    expect(product.stock).toBe(10);
+    expect(await prisma.transaction.count({ where: { id: result.transactionId } })).toBe(1);
+    expect(await prisma.delivery.count({ where: { customer: { email: customerEmail } } })).toBe(1);
+  });
+});
