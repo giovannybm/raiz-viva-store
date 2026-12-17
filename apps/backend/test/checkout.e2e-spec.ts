@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -147,7 +148,7 @@ describe('Checkout API with PostgreSQL', () => {
   });
 
   const api = () => request(app.getHttpServer());
-  const submit = () => api().post(checkoutRoute).send(input);
+  const submit = (key = randomUUID()) => api().post(checkoutRoute).set('Idempotency-Key', key).send(input);
   const placePending = async () => {
     nextStatus = 'PENDING';
     const response = await submit().expect(201);
@@ -173,7 +174,7 @@ describe('Checkout API with PostgreSQL', () => {
       { cardToken: ' ' }, { totalAmountCents: 1 },
     ];
     for (const extra of malformed) {
-      const response = await api().post(checkoutRoute).send({ ...input, ...extra }).expect(400);
+      const response = await api().post(checkoutRoute).set('Idempotency-Key', randomUUID()).send({ ...input, ...extra }).expect(400);
       expect(response.body.code).toBe('VALIDATION_ERROR');
       expect(response.text).not.toContain('not-a-token');
     }
@@ -261,6 +262,152 @@ describe('Checkout API with PostgreSQL', () => {
     const stored = await prisma.transaction.findUniqueOrThrow({ where: { id: pending.transactionId } });
     expect(stored).toMatchObject({ gatewayTransactionId: gatewayId, status: 'PENDING' });
     expect(await stock()).toBe(startingStock);
+  });
+
+  it('rejects absent, duplicate, comma-joined, and malformed Idempotency-Key headers with 400 and zero writes', async () => {
+    const missing = await api().post(checkoutRoute).send(input).expect(400);
+    expect(missing.body.code).toBe('VALIDATION_ERROR');
+
+    const badValues = [
+      'not-a-uuid-secret',
+      '550e8400-e29b-11d4-a716-446655440000', // UUIDv1, not v4
+      `${randomUUID()}, ${randomUUID()}`,
+    ];
+    for (const bad of badValues) {
+      const res = await api().post(checkoutRoute).set('Idempotency-Key', bad).send(input).expect(400);
+      expect(res.body.code).toBe('VALIDATION_ERROR');
+      expect(res.text).not.toContain(bad);
+    }
+
+    // Wire-level duplicate Idempotency-Key headers (two separate header lines).
+    const keyA = randomUUID();
+    const keyB = randomUUID();
+    const url = new URL(checkoutRoute, await app.getUrl());
+    const dupResponse = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const payload = JSON.stringify(input);
+      const req = httpRequest(
+        {
+          hostname: url.hostname,
+          port: url.port,
+          path: url.pathname,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': String(Buffer.byteLength(payload)),
+            'Idempotency-Key': [keyA, keyB],
+          },
+        },
+        (res) => {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk) => { body += chunk; });
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+        },
+      );
+      req.on('error', reject);
+      req.end(payload);
+    });
+    expect(dupResponse.status).toBe(400);
+    expect(JSON.parse(dupResponse.body).code).toBe('VALIDATION_ERROR');
+    expect(dupResponse.body).not.toContain(keyA);
+    expect(dupResponse.body).not.toContain(keyB);
+
+    expect(gateway.createCardTransaction).not.toHaveBeenCalled();
+    expect(await prisma.customer.count({ where: { email: input.customer.email } })).toBe(0);
+    expect(await stock()).toBe(startingStock);
+  });
+
+  it('replays concurrent and late matching requests with one gateway write, even after stock drops to zero, and rejects conflicts with 409', async () => {
+    const attemptKey = randomUUID();
+    let releaseGateway!: () => void;
+    const gatewayEntered = new Promise<void>((resolve) => {
+      gateway.createCardTransaction.mockImplementationOnce(async (details) => {
+        submitted = details;
+        resolve();
+        await new Promise<void>((done) => { releaseGateway = done; });
+        return gatewayResponse(details, 'APPROVED');
+      });
+    });
+
+    // Launch request 1 (start the supertest thenable immediately) and wait until it enters gateway create.
+    const req1Promise = Promise.resolve(
+      api().post(checkoutRoute).set('Idempotency-Key', attemptKey).send(input).expect(201),
+    );
+    await gatewayEntered;
+
+    // Launch overlapping request 2 with uppercase key and equivalent aggregated/reordered body.
+    const equivalentBody = {
+      acceptPersonalAuth: input.acceptPersonalAuth,
+      acceptanceToken: input.acceptanceToken,
+      installments: input.installments,
+      cardToken: input.cardToken,
+      delivery: { department: input.delivery.department, city: input.delivery.city, address: input.delivery.address },
+      customer: { phone: input.customer.phone, email: input.customer.email, fullName: input.customer.fullName },
+      items: [{ productId: productId.toUpperCase(), quantity: 3 }],
+    };
+    const req2 = await api().post(checkoutRoute).set('Idempotency-Key', attemptKey.toUpperCase()).send(equivalentBody).expect(201);
+    releaseGateway();
+    const req1 = await req1Promise;
+
+    const firstResult = checkoutResultSchema.parse(req1.body);
+    const secondResult = checkoutResultSchema.parse(req2.body);
+    expect(secondResult.transactionId).toBe(firstResult.transactionId);
+    expect(secondResult.reference).toBe(firstResult.reference);
+    expect(firstResult.status).toBe('APPROVED');
+    expect(gateway.createCardTransaction).toHaveBeenCalledTimes(1);
+    expect(await stock()).toBe(startingStock - 3);
+    expect(await prisma.transaction.count({ where: { customer: { email: input.customer.email } } })).toBe(1);
+    expect(await prisma.customer.count({ where: { email: input.customer.email } })).toBe(1);
+    expect(await prisma.delivery.count({ where: { customer: { email: input.customer.email } } })).toBe(1);
+
+    // Verify stored attempt metadata never contains raw key, tokens, or integrity secret.
+    const storedRow = await prisma.transaction.findUniqueOrThrow({ where: { id: firstResult.transactionId } });
+    expect(storedRow.attemptKeyDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(storedRow.requestFingerprint).toMatch(/^v1:[0-9a-f]{64}$/);
+    for (const secret of [attemptKey, input.cardToken, input.acceptanceToken, input.acceptPersonalAuth, integrity]) {
+      expect(storedRow.attemptKeyDigest).not.toContain(secret);
+      expect(storedRow.requestFingerprint).not.toContain(secret);
+      expect(req1.text).not.toContain(secret);
+      expect(req2.text).not.toContain(secret);
+    }
+    expect(req1.text).not.toContain('attemptKeyDigest');
+    expect(req1.text).not.toContain('requestFingerprint');
+
+    // Drop live stock to 0 and mutate catalog price; late matching replay must still return the original order.
+    const originalPrice = priceCents;
+    await prisma.product.update({ where: { id: productId }, data: { stock: 0, priceCents: originalPrice + 50_000 } });
+    try {
+      const lateReplay = await api().post(checkoutRoute).set('Idempotency-Key', attemptKey).send(equivalentBody).expect(201);
+      expect(lateReplay.headers['cache-control']).toBe('no-store');
+      expect(lateReplay.body.transactionId).toBe(firstResult.transactionId);
+      expect(lateReplay.body.status).toBe('APPROVED');
+      expect(lateReplay.body.totalAmountCents).toBe(firstResult.totalAmountCents);
+      expect(gateway.createCardTransaction).toHaveBeenCalledTimes(1);
+
+      // Conflicting replays with any altered field must return 409 IDEMPOTENCY_CONFLICT without disclosure.
+      const conflicts = [
+        { ...input, items: [{ productId, quantity: 1 }] },
+        { ...input, customer: { ...input.customer, fullName: 'Other Buyer' } },
+        { ...input, delivery: { ...input.delivery, address: 'Carrera 7' } },
+        { ...input, installments: 6 },
+        { ...input, cardToken: 'other-card-token' },
+        { ...input, acceptanceToken: 'other-acceptance-token' },
+        { ...input, acceptPersonalAuth: 'other-privacy-token' },
+      ];
+      for (const altered of conflicts) {
+        const conflict = await api().post(checkoutRoute).set('Idempotency-Key', attemptKey).send(altered).expect(409);
+        expect(conflict.headers['cache-control']).toBe('no-store');
+        expect(conflict.body.code).toBe('IDEMPOTENCY_CONFLICT');
+        expect(conflict.body.details).toBeUndefined();
+        for (const sensitive of [firstResult.transactionId, firstResult.reference, attemptKey, input.cardToken, input.acceptanceToken, input.acceptPersonalAuth]) {
+          expect(conflict.text).not.toContain(sensitive);
+        }
+      }
+      expect(gateway.createCardTransaction).toHaveBeenCalledTimes(1);
+    } finally {
+      // Restore stock and price so afterEach's deduction revert restores startingStock cleanly.
+      await prisma.product.update({ where: { id: productId }, data: { stock: startingStock - 3, priceCents: originalPrice } });
+    }
   });
 });
 
@@ -368,10 +515,11 @@ describe('Checkout recovery with real gateway adapter and PostgreSQL', () => {
     acceptPersonalAuth: acceptance.personalDataAuthToken,
   });
 
-  it('recovers the persisted checkout after a bare 503', async () => {
+  it('recovers the persisted checkout after a bare 503 and replays the same attempt without a second gateway write', async () => {
+    const attemptKey = randomUUID();
     fetchSpy.mockResolvedValueOnce(new Response('raw upstream overload body', { status: 503 }));
 
-    const response = await api().post(checkoutRoute).send(checkoutPayload()).expect(201);
+    const response = await api().post(checkoutRoute).set('Idempotency-Key', attemptKey).send(checkoutPayload()).expect(201);
     const result = checkoutResultSchema.parse(response.body);
 
     expect(result).toMatchObject({
@@ -384,6 +532,17 @@ describe('Checkout recovery with real gateway adapter and PostgreSQL', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(fetchSpy.mock.calls[0]?.[0]).toBe(`${gatewayBaseUrl}/transactions`);
     expect(fetchSpy.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', redirect: 'manual' });
+
+    // Simulate lost original response: client retries the exact same key and payload.
+    const retryResponse = await api().post(checkoutRoute).set('Idempotency-Key', attemptKey).send(checkoutPayload()).expect(201);
+    expect(retryResponse.body).toMatchObject({
+      transactionId: result.transactionId,
+      reference: result.reference,
+      status: 'PENDING',
+      gatewayTransactionId: null,
+      statusMessage: 'PAYMENT_CONFIRMATION_PENDING',
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     const statusResponse = await api().get(txnRoute(result.transactionId)).expect(200);
     expect(statusResponse.body).toMatchObject({
@@ -404,7 +563,7 @@ describe('Checkout recovery with real gateway adapter and PostgreSQL', () => {
   it('rejects conflicting evidence before binding and settles a corroborated late approval and racing duplicates once', async () => {
     fetchSpy.mockRejectedValueOnce(new DOMException('request timed out', 'TimeoutError'));
 
-    const createResponse = await api().post(checkoutRoute).send(checkoutPayload()).expect(201);
+    const createResponse = await api().post(checkoutRoute).set('Idempotency-Key', randomUUID()).send(checkoutPayload()).expect(201);
     const pending = checkoutResultSchema.parse(createResponse.body);
     expect(pending).toMatchObject({
       status: 'PENDING',

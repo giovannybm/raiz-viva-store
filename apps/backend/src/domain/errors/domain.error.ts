@@ -26,6 +26,14 @@ export class InsufficientStockError extends DomainError {
   }
 }
 
+export class IdempotencyConflictError extends DomainError {
+  constructor(
+    message = 'Idempotency key has already been used with a different checkout request',
+  ) {
+    super('IDEMPOTENCY_CONFLICT', 409, message);
+  }
+}
+
 export class ProductNotFoundError extends DomainError {
   constructor(message = 'Product not found', details?: unknown) {
     super('PRODUCT_NOT_FOUND', 404, message, details);

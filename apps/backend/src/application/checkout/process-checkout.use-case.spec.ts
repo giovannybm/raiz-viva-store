@@ -11,6 +11,7 @@ import { SettleTransactionUseCase } from './settle-transaction.use-case';
 
 const productId = '11111111-1111-4111-8111-111111111111';
 const transactionId = '22222222-2222-4222-8222-222222222222';
+const idempotencyKey = '33333333-3333-4333-8333-333333333333';
 const fixtureSecret = 'fixture-integrity';
 const input: CreateCheckoutRequestDto = {
   items: [{ productId, quantity: 1 }, { productId, quantity: 2 }],
@@ -25,6 +26,8 @@ function setup(secret: string | null = fixtureSecret) {
   products.findManyByIds.mockResolvedValue([{ id: productId, stock: 3, priceCents: 1_000_000 } as ProductDto]);
   const repo = {
     createPending: jest.fn<ReturnType<TransactionRepositoryPort['createPending']>, Parameters<TransactionRepositoryPort['createPending']>>(),
+    claimPending: jest.fn<ReturnType<TransactionRepositoryPort['claimPending']>, Parameters<TransactionRepositoryPort['claimPending']>>(),
+    findByAttemptKeyDigest: jest.fn<ReturnType<TransactionRepositoryPort['findByAttemptKeyDigest']>, Parameters<TransactionRepositoryPort['findByAttemptKeyDigest']>>(),
     attachGatewayTransactionId: jest.fn(),
     recordPendingReason: jest.fn(),
     findByIdWithDetails: jest.fn(),
@@ -32,22 +35,69 @@ function setup(secret: string | null = fixtureSecret) {
     markTerminalNonApproved: jest.fn(),
   };
   let current: CheckoutResultDto;
+  const attempts = new Map<string, { transaction: CheckoutResultDto; requestFingerprint: string }>();
+  repo.findByAttemptKeyDigest.mockImplementation(async (digest) => attempts.get(digest) ?? null);
+  repo.claimPending.mockImplementation(async (order) => {
+    const existing = attempts.get(order.attemptKeyDigest);
+    if (existing) {
+      return { outcome: 'EXISTING', transaction: existing.transaction, requestFingerprint: existing.requestFingerprint };
+    }
+    current = {
+      reference: order.reference,
+      currency: order.currency,
+      subtotalCents: order.subtotalCents,
+      baseFeeCents: order.baseFeeCents,
+      shippingFeeCents: order.shippingFeeCents,
+      totalAmountCents: order.totalAmountCents,
+      customer: order.customer,
+      transactionId,
+      status: 'PENDING',
+      statusMessage: null,
+      gatewayTransactionId: null,
+      delivery: { ...order.delivery, postalCode: order.delivery.postalCode ?? null, notes: order.delivery.notes ?? null, status: 'PENDING' },
+      items: order.items.map((item) => ({ ...item, productName: 'Fixture', productSlug: 'fixture', lineTotalCents: item.quantity * item.unitPriceCents })),
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    attempts.set(order.attemptKeyDigest, { transaction: current, requestFingerprint: order.requestFingerprint });
+    return { outcome: 'CLAIMED', transaction: current };
+  });
   repo.createPending.mockImplementation(async (order) => current = {
     ...order, transactionId, status: 'PENDING', statusMessage: null, gatewayTransactionId: null,
     delivery: { ...order.delivery, postalCode: null, notes: null, status: 'PENDING' },
     items: order.items.map((item) => ({ ...item, productName: 'Fixture', productSlug: 'fixture', lineTotalCents: item.quantity * item.unitPriceCents })),
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   });
-  repo.attachGatewayTransactionId.mockImplementation(async (_, gatewayTransactionId: string) => current = { ...current, gatewayTransactionId });
+  const syncAttempt = () => {
+    for (const entry of attempts.values()) {
+      if (entry.transaction.transactionId === current.transactionId) {
+        entry.transaction = current;
+      }
+    }
+  };
+  repo.attachGatewayTransactionId.mockImplementation(async (_, gatewayTransactionId: string) => {
+    current = { ...current, gatewayTransactionId };
+    syncAttempt();
+    return current;
+  });
   repo.recordPendingReason.mockImplementation(async (_, statusMessage: string) => {
     if (current.status === 'PENDING' && current.gatewayTransactionId === null) {
       current = { ...current, statusMessage };
+      syncAttempt();
     }
     return current;
   });
   repo.findByIdWithDetails.mockImplementation(async () => current);
-  repo.settleApprovedAtomically.mockImplementation(async () => ({ outcome: 'SETTLED', transaction: { ...current, status: 'APPROVED', delivery: { ...current.delivery, status: 'CONFIRMED' } } }));
-  repo.markTerminalNonApproved.mockImplementation(async ({ status, statusMessage }) => ({ ...current, status, statusMessage, delivery: { ...current.delivery, status: 'CANCELLED' } }));
+  repo.settleApprovedAtomically.mockImplementation(async () => {
+    current = { ...current, status: 'APPROVED', delivery: { ...current.delivery, status: 'CONFIRMED' } };
+    syncAttempt();
+    return { outcome: 'SETTLED', transaction: current };
+  });
+  repo.markTerminalNonApproved.mockImplementation(async ({ status, statusMessage }) => {
+    current = { ...current, status, statusMessage: statusMessage ?? null, delivery: { ...current.delivery, status: 'CANCELLED' } };
+    syncAttempt();
+    return current;
+  });
   const gatewayResult = (status: CheckoutResultDto['status']) => ({
     gatewayTransactionId: 'gateway-1', status, reference: current.reference,
     amountInCents: current.totalAmountCents, currency: current.currency,
@@ -74,14 +124,20 @@ describe('ProcessCheckoutUseCase', () => {
     gateway.getTransactionStatus.mockImplementationOnce(async () => gatewayResult('PENDING'))
       .mockImplementationOnce(async () => gatewayResult('APPROVED'));
 
-    expect(await useCase.execute(input)).toMatchObject({ ok: true, value: { status: 'APPROVED', delivery: { status: 'CONFIRMED' } } });
+    expect(await useCase.execute(input, idempotencyKey)).toMatchObject({ ok: true, value: { status: 'APPROVED', delivery: { status: 'CONFIRMED' } } });
     expect(products.findManyByIds).toHaveBeenCalledWith([productId]);
-    const [order] = repo.createPending.mock.calls[0]!;
+    const [order] = repo.claimPending.mock.calls[0]!;
     expect(order).toEqual({
       reference: expect.stringMatching(/^RV-TX-[0-9a-f-]{36}$/), currency: 'COP',
       subtotalCents: 3_000_000, baseFeeCents: 300_000, shippingFeeCents: 1_200_000, totalAmountCents: 4_500_000,
       items: [{ productId, quantity: 3, unitPriceCents: 1_000_000 }], customer: input.customer, delivery: input.delivery,
+      attemptKeyDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
+      requestFingerprint: expect.stringMatching(/^v1:[0-9a-f]{64}$/),
     });
+    for (const secretValue of [idempotencyKey, input.cardToken, input.acceptanceToken, input.acceptPersonalAuth, fixtureSecret]) {
+      expect(order.attemptKeyDigest).not.toContain(secretValue);
+      expect(order.requestFingerprint).not.toContain(secretValue);
+    }
     expect(gateway.createCardTransaction).toHaveBeenCalledWith(expect.objectContaining({
       reference: order.reference, amountInCents: 4_500_000, currency: 'COP', cardToken: input.cardToken,
       integritySignature: createHash('sha256').update(`${order.reference}4500000COP${fixtureSecret}`).digest('hex'),
@@ -98,8 +154,8 @@ describe('ProcessCheckoutUseCase', () => {
     'rejects a product that is %s before creating records or charging', async (scenario, stock, code) => {
       const { useCase, products, repo, gateway } = setup();
       products.findManyByIds.mockResolvedValue(scenario === 'missing' ? [] : [{ id: productId, stock, priceCents: 1_000_000 } as ProductDto]);
-      expect(await useCase.execute(input)).toMatchObject({ ok: false, error: { code } });
-      expect(repo.createPending).not.toHaveBeenCalled();
+      expect(await useCase.execute(input, idempotencyKey)).toMatchObject({ ok: false, error: { code } });
+      expect(repo.claimPending).not.toHaveBeenCalled();
       expect(gateway.createCardTransaction).not.toHaveBeenCalled();
     },
   );
@@ -107,13 +163,13 @@ describe('ProcessCheckoutUseCase', () => {
   it('returns a declined payment with cancelled delivery', async () => {
     const { useCase, gateway, gatewayResult, repo } = setup();
     gateway.getTransactionStatus.mockImplementation(async () => gatewayResult('DECLINED'));
-    expect(await useCase.execute(input)).toMatchObject({ ok: true, value: { status: 'DECLINED', delivery: { status: 'CANCELLED' } } });
+    expect(await useCase.execute(input, idempotencyKey)).toMatchObject({ ok: true, value: { status: 'DECLINED', delivery: { status: 'CANCELLED' } } });
     expect(repo.settleApprovedAtomically).not.toHaveBeenCalled();
   });
 
   it('returns the persisted pending payment when polling exhausts its budget', async () => {
     const { useCase, gateway, sleep } = setup();
-    expect(await useCase.execute(input)).toMatchObject({ ok: true, value: { transactionId, status: 'PENDING', gatewayTransactionId: 'gateway-1' } });
+    expect(await useCase.execute(input, idempotencyKey)).toMatchObject({ ok: true, value: { transactionId, status: 'PENDING', gatewayTransactionId: 'gateway-1' } });
     expect(gateway.getTransactionStatus).toHaveBeenCalledTimes(3);
     expect(sleep.mock.calls).toEqual([[50], [75]]);
   });
@@ -121,13 +177,13 @@ describe('ProcessCheckoutUseCase', () => {
   it('keeps the checkout pending after the read adapter exhausts its transport retries', async () => {
     const { useCase, gateway } = setup();
     gateway.getTransactionStatus.mockRejectedValue(new PaymentGatewayUnavailableError());
-    expect(await useCase.execute(input)).toMatchObject({ ok: true, value: { transactionId, status: 'PENDING' } });
+    expect(await useCase.execute(input, idempotencyKey)).toMatchObject({ ok: true, value: { transactionId, status: 'PENDING' } });
   });
 
   it('keeps the checkout pending with GATEWAY_TIMEOUT and never repeats an ambiguous create timeout', async () => {
     const { useCase, gateway, repo } = setup();
     gateway.createCardTransaction.mockRejectedValue(new GatewayTimeoutError());
-    expect(await useCase.execute(input)).toMatchObject({
+    expect(await useCase.execute(input, idempotencyKey)).toMatchObject({
       ok: true,
       value: { transactionId, status: 'PENDING', statusMessage: 'GATEWAY_TIMEOUT', gatewayTransactionId: null, delivery: { status: 'PENDING' } },
     });
@@ -140,7 +196,7 @@ describe('ProcessCheckoutUseCase', () => {
   it('keeps the checkout pending with a safe reason on unproven gateway create failures and preserves concurrent winners', async () => {
     const { useCase, gateway, repo } = setup();
     gateway.createCardTransaction.mockRejectedValueOnce(new PaymentGatewayUnavailableError('raw upstream body'));
-    const first = await useCase.execute(input);
+    const first = await useCase.execute(input, idempotencyKey);
     expect(first).toMatchObject({
       ok: true,
       value: { transactionId, status: 'PENDING', statusMessage: 'PAYMENT_CONFIRMATION_PENDING', gatewayTransactionId: null, delivery: { status: 'PENDING' } },
@@ -155,7 +211,7 @@ describe('ProcessCheckoutUseCase', () => {
       delivery: { ...(first.ok ? first.value.delivery : ({} as CheckoutResultDto['delivery'])), status: 'CONFIRMED' },
     });
     gateway.createCardTransaction.mockRejectedValueOnce(new GatewayTimeoutError());
-    expect(await useCase.execute(input)).toMatchObject({
+    expect(await useCase.execute(input, '44444444-4444-4444-8444-444444444444')).toMatchObject({
       ok: true,
       value: { status: 'APPROVED', gatewayTransactionId: 'webhook-winner-1', delivery: { status: 'CONFIRMED' } },
     });
@@ -164,16 +220,16 @@ describe('ProcessCheckoutUseCase', () => {
   it('does not expose raw gateway failure details', async () => {
     const { useCase, gateway } = setup();
     gateway.createCardTransaction.mockRejectedValue(new PaymentFailedError('internal details'));
-    expect(await useCase.execute(input)).toMatchObject({ ok: true, value: { status: 'ERROR', statusMessage: 'PAYMENT_FAILED' } });
+    expect(await useCase.execute(input, idempotencyKey)).toMatchObject({ ok: true, value: { status: 'ERROR', statusMessage: 'PAYMENT_FAILED' } });
   });
 
   it.each([null, '   '])('fails closed for missing or blank integrity config (%p)', async (secret) => {
     const { useCase, products, repo, gateway } = setup(secret);
-    expect(await useCase.execute(input)).toMatchObject({ ok: false, error: {
+    expect(await useCase.execute(input, idempotencyKey)).toMatchObject({ ok: false, error: {
       code: 'PAYMENT_GATEWAY_UNAVAILABLE', message: 'Payment gateway integrity secret is not configured',
     } });
     expect(products.findManyByIds).not.toHaveBeenCalled();
-    expect(repo.createPending).not.toHaveBeenCalled();
+    expect(repo.claimPending).not.toHaveBeenCalled();
     expect(gateway.createCardTransaction).not.toHaveBeenCalled();
   });
 
@@ -181,7 +237,7 @@ describe('ProcessCheckoutUseCase', () => {
     'keeps a mismatched create response pending and unbound instead of settling (%p)', async (mismatch) => {
       const { useCase, gateway, gatewayResult, repo } = setup();
       gateway.createCardTransaction.mockImplementation(async () => ({ ...gatewayResult('APPROVED'), ...mismatch }));
-      expect(await useCase.execute(input)).toMatchObject({
+      expect(await useCase.execute(input, idempotencyKey)).toMatchObject({
         ok: true,
         value: { transactionId, status: 'PENDING', statusMessage: 'PAYMENT_CONFIRMATION_PENDING', gatewayTransactionId: null, delivery: { status: 'PENDING' } },
       });
@@ -195,7 +251,7 @@ describe('ProcessCheckoutUseCase', () => {
     'does not settle from a mismatched poll response (%p)', async (mismatch) => {
       const { useCase, gateway, gatewayResult, repo } = setup();
       gateway.getTransactionStatus.mockImplementation(async () => ({ ...gatewayResult('APPROVED'), ...mismatch }));
-      expect(await useCase.execute(input)).toMatchObject({ ok: false, error: { code: 'PAYMENT_GATEWAY_UNAVAILABLE' } });
+      expect(await useCase.execute(input, idempotencyKey)).toMatchObject({ ok: false, error: { code: 'PAYMENT_GATEWAY_UNAVAILABLE' } });
       expect(repo.settleApprovedAtomically).not.toHaveBeenCalled();
     },
   );
@@ -311,7 +367,7 @@ describe('ProcessCheckoutUseCase', () => {
     );
 
     const startMs = nowMs;
-    const result = await useCase.execute(input);
+    const result = await useCase.execute(input, idempotencyKey);
     const elapsedMs = nowMs - startMs;
 
     expect(result).toMatchObject({
@@ -372,12 +428,117 @@ describe('ProcessCheckoutUseCase', () => {
       clock,
     );
 
-    const result = await useCase.execute(input);
+    const result = await useCase.execute(input, idempotencyKey);
     expect(result).toMatchObject({
       ok: true,
       value: { transactionId, status: 'APPROVED', gatewayTransactionId: 'gateway-1', delivery: { status: 'CONFIRMED' } },
     });
     expect(repo.markTerminalNonApproved).not.toHaveBeenCalled();
     expect(repo.settleApprovedAtomically).not.toHaveBeenCalled();
+  });
+
+  it.each(['', 'not-a-uuid', '550e8400-e29b-11d4-a716-446655440000', `${idempotencyKey}, ${idempotencyKey}`])(
+    'rejects malformed idempotency key (%p) with 400 VALIDATION_ERROR without echoing it or touching DB/gateway',
+    async (badKey) => {
+      const { useCase, products, repo, gateway } = setup();
+      const result = await useCase.execute(input, badKey);
+      expect(result).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR', httpStatus: 400 } });
+      if (!result.ok && badKey) {
+        expect(result.error.message).not.toContain(badKey);
+      }
+      expect(products.findManyByIds).not.toHaveBeenCalled();
+      expect(repo.findByAttemptKeyDigest).not.toHaveBeenCalled();
+      expect(repo.claimPending).not.toHaveBeenCalled();
+      expect(gateway.createCardTransaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it('replays a claimed attempt across case-insensitive key, equivalent cart/delivery representations, and zero stock without calling gateway again', async () => {
+    const { useCase, products, gateway, gatewayResult } = setup();
+    gateway.getTransactionStatus.mockImplementation(async () => gatewayResult('APPROVED'));
+
+    const first = await useCase.execute(input, idempotencyKey);
+    expect(first).toMatchObject({ ok: true, value: { transactionId, status: 'APPROVED' } });
+    expect(gateway.createCardTransaction).toHaveBeenCalledTimes(1);
+
+    // Stock drops to zero and catalog price mutates — replay must still succeed with the original order.
+    products.findManyByIds.mockResolvedValue([{ id: productId, stock: 0, priceCents: 9_999_999 } as ProductDto]);
+
+    const equivalent: CreateCheckoutRequestDto = {
+      acceptPersonalAuth: input.acceptPersonalAuth,
+      acceptanceToken: input.acceptanceToken,
+      installments: input.installments,
+      cardToken: input.cardToken,
+      delivery: { ...input.delivery, postalCode: undefined, notes: undefined },
+      customer: { phone: input.customer.phone, email: input.customer.email, fullName: input.customer.fullName },
+      items: [{ productId: productId.toUpperCase(), quantity: 3 }],
+    };
+
+    const replay = await useCase.execute(equivalent, idempotencyKey.toUpperCase());
+    expect(replay).toEqual(first);
+    expect(gateway.createCardTransaction).toHaveBeenCalledTimes(1);
+    expect(products.findManyByIds).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechecks attempt lookup when preflight stock check fails due to a concurrent committed claim', async () => {
+    const { useCase, products, repo, gateway, gatewayResult } = setup();
+    gateway.getTransactionStatus.mockImplementation(async () => gatewayResult('APPROVED'));
+    const first = await useCase.execute(input, idempotencyKey);
+    expect(first.ok).toBe(true);
+
+    // Simulate a racing request that missed the initial lookup before Request A committed,
+    // then observed 0 stock during preflight and rechecked the attempt table.
+    const saved = await repo.findByAttemptKeyDigest.mock.results[0]!.value;
+    expect(saved).toBeNull();
+    repo.findByAttemptKeyDigest.mockResolvedValueOnce(null);
+    products.findManyByIds.mockResolvedValueOnce([{ id: productId, stock: 0, priceCents: 1_000_000 } as ProductDto]);
+
+    const raced = await useCase.execute(input, idempotencyKey);
+    expect(raced).toEqual(first);
+    expect(gateway.createCardTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns 409 IDEMPOTENCY_CONFLICT without details when reusing a key with any changed input field', async () => {
+    const { useCase, gateway, gatewayResult } = setup();
+    gateway.getTransactionStatus.mockImplementation(async () => gatewayResult('APPROVED'));
+    const first = await useCase.execute(input, idempotencyKey);
+    expect(first.ok).toBe(true);
+
+    const mutations: CreateCheckoutRequestDto[] = [
+      { ...input, items: [{ productId, quantity: 2 }] },
+      { ...input, customer: { ...input.customer, email: 'other@example.test' } },
+      { ...input, delivery: { ...input.delivery, address: 'Calle 200' } },
+      { ...input, delivery: { ...input.delivery, notes: 'Leave at door' } },
+      { ...input, installments: 3 },
+      { ...input, cardToken: 'different-card-token' },
+      { ...input, acceptanceToken: 'different-terms' },
+      { ...input, acceptPersonalAuth: 'different-privacy' },
+    ];
+
+    for (const mutated of mutations) {
+      const conflict = await useCase.execute(mutated, idempotencyKey);
+      expect(conflict).toMatchObject({
+        ok: false,
+        error: { code: 'IDEMPOTENCY_CONFLICT', httpStatus: 409, details: undefined },
+      });
+      if (!conflict.ok) {
+        expect(conflict.error.message).not.toContain(transactionId);
+        expect(conflict.error.message).not.toContain(idempotencyKey);
+      }
+    }
+    expect(gateway.createCardTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the persisted winner when claimPending reports a concurrent unique conflict', async () => {
+    const { useCase, repo, gateway, gatewayResult } = setup();
+    gateway.getTransactionStatus.mockImplementation(async () => gatewayResult('APPROVED'));
+    const first = await useCase.execute(input, idempotencyKey);
+    expect(first.ok).toBe(true);
+
+    // Force initial lookup to miss so the call reaches claimPending and hits EXISTING.
+    repo.findByAttemptKeyDigest.mockResolvedValueOnce(null);
+    const second = await useCase.execute(input, idempotencyKey);
+    expect(second).toEqual(first);
+    expect(gateway.createCardTransaction).toHaveBeenCalledTimes(1);
   });
 });
