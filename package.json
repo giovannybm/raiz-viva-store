@@ -6,6 +6,7 @@
   "scripts": {
     "wait:api": "node -e \"const net=require('node:net');const check=()=>{const s=net.connect(3000,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>{s.destroy();setTimeout(check,300)})};check();\"",
     "dev": "concurrently -n shared,api,web -c cyan,green,magenta \"pnpm --filter @raiz-viva/shared dev\" \"pnpm --filter @raiz-viva/backend dev\" \"pnpm wait:api && pnpm --filter @raiz-viva/frontend dev\"",
+    "dev:tunnel": "node scripts/dev-tunnel.mjs",
     "build": "pnpm --filter @raiz-viva/shared build && pnpm --filter @raiz-viva/backend build && pnpm --filter @raiz-viva/frontend build",
     "test": "pnpm --filter @raiz-viva/backend test && pnpm --filter @raiz-viva/frontend test",
     "db:up": "(docker compose version >/dev/null 2>&1 && docker compose up -d) || docker-compose up -d",
@@ -14,6 +15,7 @@
     "db:reset": "pnpm --filter @raiz-viva/backend exec prisma migrate reset --force && pnpm db:seed"
   },
   "devDependencies": {
+    "cloudflared": "0.9.0",
     "concurrently": "10.1.0",
     "typescript": "~5.9.3"
   }
