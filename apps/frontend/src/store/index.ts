@@ -9,6 +9,12 @@ import {
   type CartIntentItem,
 } from './cart-persistence';
 import {
+  clearPersistedCheckout,
+  loadPersistedCheckout,
+  savePersistedCheckout,
+  type PersistedCheckoutDraft,
+} from './checkout-persistence';
+import {
   addToCart,
   cartReducer,
   clearCart,
@@ -19,8 +25,24 @@ import {
   type CartState,
 } from './slices/cart.slice';
 import { catalogReducer, fetchCatalog } from './slices/catalog.slice';
+import {
+  buildInitialCheckoutState,
+  checkoutReducer,
+  clearCheckout,
+  rotateIdempotencyKey,
+  setActiveTransactionId,
+  setCheckoutStep,
+  setInstallments,
+  setMaskedCard,
+  updateCustomerDraft,
+  updateDeliveryDraft,
+  type CheckoutState,
+} from './slices/checkout.slice';
 
-export function createAppStore(preloadedItems?: CartIntentItem[]) {
+export function createAppStore(
+  preloadedItems?: CartIntentItem[],
+  preloadedCheckout?: PersistedCheckoutDraft | null,
+) {
   const listenerMiddleware = createListenerMiddleware();
 
   listenerMiddleware.startListening({
@@ -39,6 +61,37 @@ export function createAppStore(preloadedItems?: CartIntentItem[]) {
   });
 
   listenerMiddleware.startListening({
+    matcher: isAnyOf(
+      updateCustomerDraft,
+      updateDeliveryDraft,
+      setInstallments,
+      setMaskedCard,
+      rotateIdempotencyKey,
+      setActiveTransactionId,
+      setCheckoutStep,
+    ),
+    effect: (_action, listenerApi) => {
+      const state = listenerApi.getState() as { checkout: CheckoutState };
+      savePersistedCheckout({
+        step: state.checkout.step,
+        customer: state.checkout.customer,
+        delivery: state.checkout.delivery,
+        installments: state.checkout.installments,
+        maskedCard: state.checkout.maskedCard,
+        idempotencyKey: state.checkout.idempotencyKey,
+        activeTransactionId: state.checkout.activeTransactionId,
+      });
+    },
+  });
+
+  listenerMiddleware.startListening({
+    actionCreator: clearCheckout,
+    effect: () => {
+      clearPersistedCheckout();
+    },
+  });
+
+  listenerMiddleware.startListening({
     actionCreator: fetchCatalog.fulfilled,
     effect: (action, listenerApi) => {
       listenerApi.dispatch(reconcileWithCatalog(action.payload));
@@ -46,17 +99,22 @@ export function createAppStore(preloadedItems?: CartIntentItem[]) {
   });
 
   const initialCartItems = preloadedItems ?? loadPersistedCart();
+  const initialCheckout = buildInitialCheckoutState(
+    preloadedCheckout !== undefined ? preloadedCheckout : loadPersistedCheckout(),
+  );
 
   return configureStore({
     reducer: {
       catalog: catalogReducer,
       cart: cartReducer,
+      checkout: checkoutReducer,
     },
     preloadedState: {
       cart: {
         items: initialCartItems,
         adjustmentNotices: [],
       },
+      checkout: initialCheckout,
     },
     middleware: (getDefaultMiddleware) =>
       getDefaultMiddleware().prepend(listenerMiddleware.middleware),
