@@ -122,7 +122,19 @@ describe('Inventory settlement with PostgreSQL', () => {
     return order.transactionId;
   }
 
-  const persisted = (id: string) => db.transaction.findUniqueOrThrow({ where: { id }, include: { delivery: true } });
+  async function placeBoundOrder(...ids: string[]) {
+    const transactionId = await placeOrder(...ids);
+    const gatewayTransactionId = `gw-tx-${randomUUID()}`;
+    const bound = await repo.attachGatewayTransactionId(transactionId, gatewayTransactionId);
+    expect(bound.gatewayTransactionId).toBe(gatewayTransactionId);
+    return { transactionId, gatewayTransactionId };
+  }
+
+  const persisted = (id: string) =>
+    db.transaction.findUniqueOrThrow({
+      where: { id },
+      include: { delivery: true, reconciliationCase: true },
+    });
   const stock = async (id: string) => (await db.product.findUniqueOrThrow({ where: { id } })).stock;
   const approve = (transactionId: string) => settle.execute({ transactionId, status: 'APPROVED' });
 
@@ -158,43 +170,147 @@ describe('Inventory settlement with PostgreSQL', () => {
     }
   }
 
-  it('approves only one of two orders contending for the last unit', async () => {
+  it('approves only one of two bound orders contending for the last unit and creates a single reconciliation case for the loser', async () => {
     const product = await createProduct(1);
-    const orders = [await placeOrder(product.id), await placeOrder(product.id)];
+    const boundOrders = [await placeBoundOrder(product.id), await placeBoundOrder(product.id)];
+    const orders = boundOrders.map(({ transactionId }) => transactionId);
     expect(new Set(orders).size).toBe(2);
 
     const results = await approveAgainstLockedStock(product.id, orders);
 
     expect(results.filter(({ ok }) => ok)).toHaveLength(1);
     for (const [index, result] of results.entries()) {
-      const orderId = orders[index];
+      const { transactionId: orderId, gatewayTransactionId } = boundOrders[index]!;
       const stored = await persisted(orderId);
       if (result.ok) {
         expect(result.value).toMatchObject({ transactionId: orderId, status: 'APPROVED', delivery: { status: 'CONFIRMED' } });
-        expect(stored).toMatchObject({ status: 'APPROVED', delivery: { status: 'CONFIRMED' } });
+        expect(stored).toMatchObject({
+          status: 'APPROVED',
+          gatewayTransactionId,
+          delivery: { status: 'CONFIRMED' },
+          reconciliationCase: null,
+        });
       } else {
         expectStockConflict(result, orderId, product.id);
-        expect(stored).toMatchObject({ status: 'ERROR', delivery: { status: 'CANCELLED' } });
+        expect(stored).toMatchObject({
+          status: 'ERROR',
+          gatewayTransactionId,
+          delivery: { status: 'CANCELLED' },
+          reconciliationCase: {
+            transactionId: orderId,
+            reason: 'PAID_STOCK_EXHAUSTED',
+            status: 'COMPENSATION_PENDING',
+            exhaustedProductId: product.id,
+          },
+        });
+        expect(stored.statusMessage).toContain('COMPENSATION_PENDING');
       }
     }
+    expect(await db.paymentReconciliationCase.count({ where: { transactionId: { in: orders } } })).toBe(1);
     expect(await stock(product.id)).toBe(0);
   }, 20_000);
 
-  it('rolls back the earlier decrement when the later sorted product runs out', async () => {
+  it('rolls back the earlier decrement when the later sorted product runs out and records one reconciliation case', async () => {
     const [earlierId, laterId] = [randomUUID(), randomUUID()].sort();
     const earlier = await createProduct(2, earlierId);
     const later = await createProduct(1, laterId);
     // Submit in reverse order so input order cannot account for the observed lock order.
-    const orderId = await placeOrder(later.id, earlier.id);
+    const { transactionId: orderId, gatewayTransactionId } = await placeBoundOrder(later.id, earlier.id);
 
     const [result] = await approveAgainstLockedStock(later.id, [orderId], { earlierId: earlier.id });
 
     const stored = await persisted(orderId);
     expect({
-      status: stored.status, deliveryStatus: stored.delivery.status,
-      earlierStock: await stock(earlier.id), laterStock: await stock(later.id),
-    }).toEqual({ status: 'ERROR', deliveryStatus: 'CANCELLED', earlierStock: earlier.stock, laterStock: 0 });
+      status: stored.status,
+      deliveryStatus: stored.delivery.status,
+      gatewayTransactionId: stored.gatewayTransactionId,
+      earlierStock: await stock(earlier.id),
+      laterStock: await stock(later.id),
+    }).toEqual({
+      status: 'ERROR',
+      deliveryStatus: 'CANCELLED',
+      gatewayTransactionId,
+      earlierStock: earlier.stock,
+      laterStock: 0,
+    });
+    expect(stored.statusMessage).toContain('COMPENSATION_PENDING');
+    expect(stored.reconciliationCase).toMatchObject({
+      transactionId: orderId,
+      reason: 'PAID_STOCK_EXHAUSTED',
+      status: 'COMPENSATION_PENDING',
+      exhaustedProductId: later.id,
+    });
     expectStockConflict(result, orderId, later.id);
+
+    // Racing duplicate approvals against an exhausted order must never create a second case or decrement stock.
+    const dupProduct = await createProduct(0);
+    const { transactionId: dupOrderId } = await placeBoundOrder(dupProduct.id);
+    const dupResults = await Promise.all([approve(dupOrderId), approve(dupOrderId)]);
+    const conflictCount = dupResults.filter((r) => !r.ok && r.error.code === 'INSUFFICIENT_STOCK').length;
+    const replayCount = dupResults.filter((r) => r.ok && r.value.status === 'ERROR' && r.value.delivery.status === 'CANCELLED').length;
+    expect({ conflictCount, replayCount }).toEqual({ conflictCount: 1, replayCount: 1 });
+    expect(await db.paymentReconciliationCase.count({ where: { transactionId: dupOrderId } })).toBe(1);
+    expect(await stock(dupProduct.id)).toBe(0);
+  }, 20_000);
+
+  it('aborts the entire settlement when reconciliation case insertion fails and allows replay to create the case', async () => {
+    const [earlierId, laterId] = [randomUUID(), randomUUID()].sort();
+    const earlier = await createProduct(2, earlierId);
+    const later = await createProduct(0, laterId);
+    const { transactionId: orderId } = await placeBoundOrder(later.id, earlier.id);
+
+    await db.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION fail_reconciliation_insert() RETURNS trigger AS $$
+      BEGIN
+        RAISE EXCEPTION 'injected reconciliation case insert failure';
+      END;
+      $$ LANGUAGE plpgsql;
+    `);
+    await db.$executeRawUnsafe(`
+      CREATE TRIGGER trg_fail_reconciliation_insert
+      BEFORE INSERT ON payment_reconciliation_cases
+      FOR EACH ROW EXECUTE FUNCTION fail_reconciliation_insert();
+    `);
+
+    try {
+      const failed = await approve(orderId);
+      expect(failed).toMatchObject({
+        ok: false,
+        error: { code: 'DATABASE_UNAVAILABLE', httpStatus: 503 },
+      });
+
+      const stillPending = await persisted(orderId);
+      expect(stillPending).toMatchObject({
+        status: 'PENDING',
+        delivery: { status: 'PENDING' },
+        reconciliationCase: null,
+      });
+      expect(await stock(earlier.id)).toBe(2);
+      expect(await stock(later.id)).toBe(0);
+      expect(await db.paymentReconciliationCase.count({ where: { transactionId: orderId } })).toBe(0);
+    } finally {
+      await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS trg_fail_reconciliation_insert ON payment_reconciliation_cases`);
+      await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS fail_reconciliation_insert()`);
+    }
+
+    const replayed = await approve(orderId);
+    expectStockConflict(replayed, orderId, later.id);
+
+    const committed = await persisted(orderId);
+    expect(committed).toMatchObject({
+      status: 'ERROR',
+      delivery: { status: 'CANCELLED' },
+      reconciliationCase: {
+        transactionId: orderId,
+        reason: 'PAID_STOCK_EXHAUSTED',
+        status: 'COMPENSATION_PENDING',
+        exhaustedProductId: later.id,
+      },
+    });
+    expect(committed.statusMessage).toContain('COMPENSATION_PENDING');
+    expect(await stock(earlier.id)).toBe(2);
+    expect(await stock(later.id)).toBe(0);
+    expect(await db.paymentReconciliationCase.count({ where: { transactionId: orderId } })).toBe(1);
   }, 20_000);
 
   it('claims a single checkout graph under PostgreSQL contention without orphan rows', async () => {

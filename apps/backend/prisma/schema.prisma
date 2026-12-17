@@ -17,6 +17,14 @@ enum TransactionStatus {
   ERROR
 }
 
+enum PaymentReconciliationReason {
+  PAID_STOCK_EXHAUSTED
+}
+
+enum PaymentReconciliationStatus {
+  COMPENSATION_PENDING
+}
+
 model Product {
   id                String            @id @default(uuid()) @db.Uuid
   slug              String            @unique
@@ -31,9 +39,10 @@ model Product {
   imageUrl          String            @map("image_url")
   priceCents        Int               @map("price_cents")
   stock             Int
-  createdAt         DateTime          @default(now()) @map("created_at")
-  updatedAt         DateTime          @updatedAt @map("updated_at")
-  transactionItems  TransactionItem[]
+  createdAt           DateTime                    @default(now()) @map("created_at")
+  updatedAt           DateTime                    @updatedAt @map("updated_at")
+  transactionItems    TransactionItem[]
+  reconciliationCases PaymentReconciliationCase[]
 
   @@index([category])
   @@map("products")
@@ -88,9 +97,10 @@ model Transaction {
   statusMessage        String?           @map("status_message")
   createdAt            DateTime          @default(now()) @map("created_at")
   updatedAt            DateTime          @updatedAt @map("updated_at")
-  customer             Customer          @relation(fields: [customerId], references: [id])
-  delivery             Delivery          @relation(fields: [deliveryId], references: [id])
+  customer             Customer                   @relation(fields: [customerId], references: [id])
+  delivery             Delivery                   @relation(fields: [deliveryId], references: [id])
   items                TransactionItem[]
+  reconciliationCase   PaymentReconciliationCase?
 
   @@index([customerId])
   @@index([status])
@@ -111,4 +121,17 @@ model TransactionItem {
   @@index([transactionId])
   @@index([productId])
   @@map("transaction_items")
+}
+
+model PaymentReconciliationCase {
+  transactionId      String                      @id @map("transaction_id") @db.Uuid
+  reason             PaymentReconciliationReason @default(PAID_STOCK_EXHAUSTED)
+  status             PaymentReconciliationStatus @default(COMPENSATION_PENDING)
+  exhaustedProductId String                      @map("exhausted_product_id") @db.Uuid
+  createdAt          DateTime                    @default(now()) @map("created_at")
+  transaction        Transaction                 @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  exhaustedProduct   Product                     @relation(fields: [exhaustedProductId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt], map: "payment_reconciliation_cases_status_created_at_idx")
+  @@map("payment_reconciliation_cases")
 }

@@ -19,8 +19,8 @@ import {
 import { PrismaService } from '../prisma.service';
 
 const SETTLEMENT_ATTEMPTS = 3;
-const STOCK_EXHAUSTED_MESSAGE =
-  'Insufficient stock during final settlement (concurrent purchase)';
+const COMPENSATION_PENDING_MESSAGE =
+  'COMPENSATION_PENDING: Payment approved but stock was exhausted during final settlement; manual compensation is pending';
 const ATTEMPT_KEY_UNIQUE_INDEX = 'transactions_attempt_key_digest_key';
 
 function isAttemptKeyUniqueField(value: unknown): boolean {
@@ -59,12 +59,6 @@ function isAttemptKeyUniqueViolation(error: unknown): boolean {
     return driverError.cause.originalMessage.includes(`"${ATTEMPT_KEY_UNIQUE_INDEX}"`);
   }
   return false;
-}
-
-class ConcurrentStockExhaustedRollbackError extends Error {
-  constructor(readonly productId: string) {
-    super(STOCK_EXHAUSTED_MESSAGE);
-  }
 }
 
 @Injectable()
@@ -206,65 +200,88 @@ export class PrismaTransactionRepository implements TransactionRepositoryPort {
     input: SettleApprovedInput,
   ): Promise<SettleApprovedResult> {
     const { transactionId, gatewayTransactionId, statusMessage } = input;
-    try {
-      return await this.withSettlementRetry(async (tx) => {
-        const record = await tx.transaction.findUnique({
-          where: { id: transactionId },
-          include: { items: { orderBy: { productId: 'asc' } } },
-        });
-        if (!record) throw this.notFound(transactionId);
+    return this.withSettlementRetry(async (tx) => {
+      const record = await tx.transaction.findUnique({
+        where: { id: transactionId },
+        include: { items: { orderBy: { productId: 'asc' } } },
+      });
+      if (!record) throw this.notFound(transactionId);
 
-        const guarded = await tx.transaction.updateMany({
-          where: { id: transactionId, status: 'PENDING' },
+      const guarded = await tx.transaction.updateMany({
+        where: { id: transactionId, status: 'PENDING' },
+        data: {
+          status: 'APPROVED',
+          statusMessage: statusMessage ?? null,
+          ...(gatewayTransactionId ? { gatewayTransactionId } : {}),
+        },
+      });
+      if (guarded.count === 0) {
+        return {
+          outcome: 'ALREADY_SETTLED',
+          transaction: await this.requireDetails(tx, transactionId),
+        };
+      }
+
+      // Establish a fixed savepoint after acquiring the PENDING row guard and
+      // before any stock mutation so stock exhaustion rolls back inventory
+      // changes while keeping the guard and case insert in one atomic commit.
+      await tx.$executeRaw`SAVEPOINT settlement_stock_deduction`;
+
+      let exhaustedProductId: string | null = null;
+      // Acquire product row locks in the same ascending order for every cart.
+      for (const item of record.items) {
+        const updated = await tx.product.updateMany({
+          where: { id: item.productId, stock: { gte: item.quantity } },
+          data: { stock: { decrement: item.quantity } },
+        });
+        if (updated.count !== 1) {
+          exhaustedProductId = item.productId;
+          break;
+        }
+      }
+
+      if (exhaustedProductId !== null) {
+        await tx.$executeRaw`ROLLBACK TO SAVEPOINT settlement_stock_deduction`;
+        await tx.$executeRaw`RELEASE SAVEPOINT settlement_stock_deduction`;
+
+        await tx.transaction.update({
+          where: { id: transactionId },
           data: {
-            status: 'APPROVED',
-            statusMessage: statusMessage ?? null,
+            status: 'ERROR',
+            statusMessage: COMPENSATION_PENDING_MESSAGE,
             ...(gatewayTransactionId ? { gatewayTransactionId } : {}),
           },
         });
-        if (guarded.count === 0) {
-          return {
-            outcome: 'ALREADY_SETTLED',
-            transaction: await this.requireDetails(tx, transactionId),
-          };
-        }
-
-        // Acquire product row locks in the same ascending order for every cart.
-        for (const item of record.items) {
-          const updated = await tx.product.updateMany({
-            where: { id: item.productId, stock: { gte: item.quantity } },
-            data: { stock: { decrement: item.quantity } },
-          });
-          if (updated.count !== 1) {
-            throw new ConcurrentStockExhaustedRollbackError(item.productId);
-          }
-        }
-
         await tx.delivery.update({
           where: { id: record.deliveryId },
-          data: { status: 'CONFIRMED' },
+          data: { status: 'CANCELLED' },
         });
+        await tx.paymentReconciliationCase.create({
+          data: {
+            transactionId,
+            reason: 'PAID_STOCK_EXHAUSTED',
+            status: 'COMPENSATION_PENDING',
+            exhaustedProductId,
+          },
+        });
+
         return {
-          outcome: 'SETTLED',
+          outcome: 'INSUFFICIENT_STOCK',
+          productId: exhaustedProductId,
           transaction: await this.requireDetails(tx, transactionId),
         };
-      });
-    } catch (error) {
-      if (!(error instanceof ConcurrentStockExhaustedRollbackError)) throw error;
-
-      // The approval and all decrements have rolled back. Do not overwrite a
-      // terminal result if another caller settled the same transaction meanwhile.
-      const { changed, transaction } = await this.persistTerminalNonApproved({
-        transactionId,
-        gatewayTransactionId,
-        status: 'ERROR',
-        statusMessage: STOCK_EXHAUSTED_MESSAGE,
-      });
-      if (!changed) {
-        return { outcome: 'ALREADY_SETTLED', transaction };
       }
-      return { outcome: 'INSUFFICIENT_STOCK', productId: error.productId, transaction };
-    }
+
+      await tx.$executeRaw`RELEASE SAVEPOINT settlement_stock_deduction`;
+      await tx.delivery.update({
+        where: { id: record.deliveryId },
+        data: { status: 'CONFIRMED' },
+      });
+      return {
+        outcome: 'SETTLED',
+        transaction: await this.requireDetails(tx, transactionId),
+      };
+    });
   }
 
   async markTerminalNonApproved(
