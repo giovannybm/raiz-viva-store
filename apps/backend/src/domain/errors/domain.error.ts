@@ -32,9 +32,39 @@ export class ProductNotFoundError extends DomainError {
   }
 }
 
+export class TransactionNotFoundError extends DomainError {
+  constructor(message = 'Transaction not found', details?: unknown) {
+    super('TRANSACTION_NOT_FOUND', 404, message, details);
+  }
+}
+
 export class PaymentFailedError extends DomainError {
   constructor(message = 'Payment could not be completed', details?: unknown) {
     super('PAYMENT_FAILED', 422, message, details);
+  }
+}
+
+export class PaymentGatewayUnavailableError extends DomainError {
+  constructor(
+    message = 'Payment gateway is temporarily unavailable',
+    details?: unknown,
+  ) {
+    super('PAYMENT_GATEWAY_UNAVAILABLE', 502, message, details);
+  }
+}
+
+export class GatewayTimeoutError extends DomainError {
+  constructor(
+    message = 'Payment gateway request timed out',
+    details?: unknown,
+  ) {
+    super('GATEWAY_TIMEOUT', 504, message, details);
+  }
+}
+
+export class InvalidWebhookSignatureError extends DomainError {
+  constructor(message = 'Invalid webhook event signature', details?: unknown) {
+    super('INVALID_WEBHOOK_SIGNATURE', 401, message, details);
   }
 }
 
