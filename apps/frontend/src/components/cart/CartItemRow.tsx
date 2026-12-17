@@ -76,7 +76,7 @@ export function CartItemRow({ item }: CartItemRowProps) {
         <img
           src={product.imageUrl}
           alt={product.name}
-          className="h-full w-full object-contain p-2"
+          className="h-full w-full object-cover"
         />
       </Link>
 

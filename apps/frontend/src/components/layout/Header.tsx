@@ -1,15 +1,30 @@
-import { Link, useLocation } from 'react-router';
-import { Leaf, ShoppingBag } from 'lucide-react';
-import { useAppSelector } from '@/store/hooks';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { Search, ShoppingBag } from 'lucide-react';
+import type { ProductCategory } from '@raiz-viva/shared';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { selectCartCount } from '@/store/slices/cart.slice';
+import {
+  selectCatalogFilters,
+  setCategoryFilter,
+  setSearchQuery,
+} from '@/store/slices/catalog.slice';
 import { cn } from '@/lib/utils';
+
+const QUICK_CATEGORIES: ReadonlyArray<{ label: string; category: ProductCategory }> = [
+  { label: 'Adaptógenos', category: 'Adaptógenos' },
+  { label: 'Infusiones', category: 'Infusiones & Té' },
+  { label: 'Despensa', category: 'Despensa Viva' },
+];
 
 export function Header() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const dispatch = useAppDispatch();
   const cartCount = useAppSelector(selectCartCount);
+  const filters = useAppSelector(selectCatalogFilters);
 
-  const isCatalogActive =
-    location.pathname === '/' || location.pathname.startsWith('/products/');
+  const isCatalogRoute = location.pathname === '/';
+  const isCatalogAllActive = isCatalogRoute && filters.category === null;
   const isCartActive = location.pathname === '/cart';
 
   const cartAriaLabel =
@@ -19,32 +34,87 @@ export function Header() {
         ? 'Carrito de compras, 1 producto'
         : `Carrito de compras, ${cartCount} productos`;
 
-  return (
-    <header className="sticky top-0 z-40 h-16 w-full border-b border-[#C2C8C2] bg-[#FAF9F7]/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-        <Link
-          to="/"
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-[2px] text-[#192F23] transition-opacity duration-150 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2"
-        >
-          <Leaf className="size-5 shrink-0 text-[#192F23]" aria-hidden="true" />
-          <span className="font-serif text-2xl font-semibold tracking-tight text-[#192F23]">
-            Raíz Viva
-          </span>
-        </Link>
+  function handleQuickCategory(category: ProductCategory | null) {
+    dispatch(setCategoryFilter(category));
+    if (location.pathname !== '/') {
+      void navigate('/');
+    }
+  }
 
-        <nav aria-label="Navegación principal" className="flex items-center gap-4 sm:gap-6">
+  function handleHeaderSearchChange(value: string) {
+    dispatch(setSearchQuery(value));
+    if (location.pathname !== '/' && value.trim().length > 0) {
+      void navigate('/');
+    }
+  }
+
+  return (
+    <header className="sticky top-0 z-40 h-16 w-full border-b border-[#C2C8C2] bg-white/95 backdrop-blur-sm">
+      <div className="mx-auto grid h-full max-w-7xl grid-cols-3 items-center gap-2 px-4 sm:gap-4 sm:px-6 lg:px-8">
+        <nav
+          aria-label="Navegación principal"
+          className="flex items-center gap-4 lg:gap-6"
+        >
           <Link
             to="/"
-            aria-current={isCatalogActive ? 'page' : undefined}
+            onClick={() => dispatch(setCategoryFilter(null))}
+            aria-current={isCatalogAllActive ? 'page' : undefined}
             className={cn(
-              'relative inline-flex min-h-[44px] items-center px-1 text-sm font-semibold tracking-[0.02em] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2',
-              isCatalogActive
-                ? 'text-[#192F23] after:absolute after:inset-x-0 after:bottom-2 after:h-[2px] after:bg-[#192F23]'
-                : 'text-[#424844] hover:text-[#192F23]',
+              'relative inline-flex min-h-[44px] items-center whitespace-nowrap text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2',
+              isCatalogAllActive
+                ? 'text-[#1B1C1B] after:absolute after:inset-x-0 after:bottom-2.5 after:h-[2px] after:bg-[#192F23]'
+                : 'text-[#424844] hover:text-[#1B1C1B]',
             )}
           >
             Catálogo
           </Link>
+
+          {QUICK_CATEGORIES.map(({ label, category }, index) => {
+            const isActive = isCatalogRoute && filters.category === category;
+            return (
+              <button
+                key={category}
+                type="button"
+                onClick={() => handleQuickCategory(category)}
+                className={cn(
+                  'relative min-h-[44px] items-center whitespace-nowrap text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 cursor-pointer',
+                  index < 2 ? 'hidden md:inline-flex' : 'hidden lg:inline-flex',
+                  isActive
+                    ? 'text-[#1B1C1B] after:absolute after:inset-x-0 after:bottom-2.5 after:h-[2px] after:bg-[#192F23]'
+                    : 'text-[#424844] hover:text-[#1B1C1B]',
+                )}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="flex justify-center">
+          <Link
+            to="/"
+            onClick={() => dispatch(setCategoryFilter(null))}
+            className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-[2px] font-serif text-xl font-semibold uppercase tracking-[0.18em] text-[#1B1C1B] transition-opacity duration-150 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 sm:text-2xl"
+          >
+            RAÍZ VIVA
+          </Link>
+        </div>
+
+        <div className="flex items-center justify-end gap-3 sm:gap-4">
+          <label className="relative hidden w-44 items-center sm:flex lg:w-56">
+            <Search
+              className="pointer-events-none absolute left-3 size-4 text-[#424844]"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={filters.q}
+              onChange={(event) => handleHeaderSearchChange(event.target.value)}
+              placeholder="Buscar botánicos..."
+              aria-label="Buscar botánicos"
+              className="h-9 w-full rounded-[2px] border border-[#C2C8C2] bg-[#F5F3F1] pl-9 pr-3 text-xs text-[#1B1C1B] placeholder:text-[#424844] focus:border-[#192F23] focus:outline-none focus:ring-1 focus:ring-[#192F23]"
+            />
+          </label>
 
           <Link
             to="/cart"
@@ -65,7 +135,7 @@ export function Header() {
               </span>
             )}
           </Link>
-        </nav>
+        </div>
       </div>
     </header>
   );

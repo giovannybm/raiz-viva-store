@@ -80,6 +80,7 @@ export function ProductDetailPage() {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const [activeImage, setActiveImage] = useState<string | null>(null);
 
   const product = catalogProduct ?? fetchedProduct;
 
@@ -141,6 +142,7 @@ export function ProductDetailPage() {
 
   useEffect(() => {
     setQuantity(1);
+    setActiveImage(null);
   }, [product?.id]);
 
   if (isLoading) {
@@ -243,49 +245,117 @@ export function ProductDetailPage() {
     });
   };
 
+  const galleryPrimary = activeImage ?? product.imageUrl;
+  const apothecarySceneUrl = '/images/hero-botanical-apothecary.jpg';
+
   return (
-    <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
-      <nav
-        aria-label="Ruta de navegación"
-        className="mb-6 flex flex-wrap items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]"
-      >
-        <Link
-          to="/"
-          className="rounded-[2px] transition-colors duration-150 hover:text-[#192F23] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2"
-        >
-          Catálogo
-        </Link>
-        <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
-        <span>{product.category}</span>
-        <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
-        <span className="text-[#1B1C1B]" aria-current="page">
-          {product.name}
-        </span>
-      </nav>
-
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-start lg:gap-12">
-        <div className="space-y-4">
-          <div className="aspect-[4/5] w-full overflow-hidden rounded-[4px] border border-[#C2C8C2] bg-[#EFEEEB]">
-            <img
-              src={product.imageUrl}
-              alt={product.name}
-              className="h-full w-full object-contain p-6 sm:p-10"
-            />
-          </div>
-
-          {product.certifications.length > 0 && (
-            <div
-              className="flex flex-wrap gap-2"
-              aria-label="Certificaciones del producto"
+    <div>
+      {/* Stitch Breadcrumb & Back Link Bar */}
+      <div className="border-b border-[#C2C8C2] bg-[#F5F3F1]">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+          <nav
+            aria-label="Ruta de navegación"
+            className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#424844]"
+          >
+            <Link
+              to="/"
+              className="rounded-[2px] transition-colors duration-150 hover:text-[#1B1C1B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2"
             >
-              {product.certifications.map((cert) => (
-                <Badge key={cert} variant="secondary">
-                  {cert}
-                </Badge>
-              ))}
-            </div>
-          )}
+              Catálogo
+            </Link>
+            <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>{product.category}</span>
+            <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="font-semibold text-[#1B1C1B]" aria-current="page">
+              {product.name}
+            </span>
+          </nav>
+
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B1C1B] transition-colors duration-150 hover:text-[#192F23] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            <span>Volver al listado</span>
+          </Link>
         </div>
+      </div>
+
+      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-start lg:gap-12">
+          <div className="space-y-4">
+            <div className="aspect-[4/5] w-full overflow-hidden rounded-[2px] border border-[#C2C8C2] bg-[#EFEEEB]">
+              <img
+                src={galleryPrimary}
+                alt={product.name}
+                className="h-full w-full object-cover"
+              />
+            </div>
+
+            {/* Stitch 3-tile gallery strip: product photo, apothecary scene, lot traceability tile */}
+            <div className="grid grid-cols-3 gap-3 sm:gap-4">
+              <button
+                type="button"
+                onClick={() => setActiveImage(product.imageUrl)}
+                aria-label="Vista principal del producto"
+                className={`aspect-square overflow-hidden rounded-[2px] border bg-[#F5F3F1] transition-colors duration-150 cursor-pointer ${
+                  galleryPrimary === product.imageUrl
+                    ? 'border-[#192F23] ring-1 ring-[#192F23]'
+                    : 'border-[#C2C8C2] hover:border-[#1B1C1B]'
+                }`}
+              >
+                <img
+                  src={product.imageUrl}
+                  alt={`Vista principal de ${product.name}`}
+                  className="h-full w-full object-cover"
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveImage(apothecarySceneUrl)}
+                aria-label="Vista de boticario natural"
+                className={`aspect-square overflow-hidden rounded-[2px] border bg-[#F5F3F1] transition-colors duration-150 cursor-pointer ${
+                  galleryPrimary === apothecarySceneUrl
+                    ? 'border-[#192F23] ring-1 ring-[#192F23]'
+                    : 'border-[#C2C8C2] hover:border-[#1B1C1B]'
+                }`}
+              >
+                <img
+                  src={apothecarySceneUrl}
+                  alt="Mesa de boticario natural Raíz Viva"
+                  className="h-full w-full object-cover"
+                />
+              </button>
+
+              <div className="flex aspect-square flex-col justify-between rounded-[2px] border border-[#C2C8C2] bg-[#F5F3F1] p-3 sm:p-4">
+                <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#424844]">
+                  Trazabilidad
+                </span>
+                <div className="space-y-1">
+                  <p className="font-mono text-xs font-medium text-[#1B1C1B] tabular-nums">
+                    {product.batchNumber}
+                  </p>
+                  <p className="text-[11px] leading-snug text-[#424844]">
+                    Pureza verificada
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {product.certifications.length > 0 && (
+              <div
+                className="flex flex-wrap gap-2 pt-1"
+                aria-label="Certificaciones del producto"
+              >
+                {product.certifications.map((cert) => (
+                  <Badge key={cert} variant="secondary">
+                    {cert}
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </div>
 
         <div className="flex flex-col gap-6">
           <div className="space-y-3">
@@ -410,7 +480,8 @@ export function ProductDetailPage() {
             </AccordionItem>
           </Accordion>
         </div>
-      </div>
-    </section>
+        </div>
+      </section>
+    </div>
   );
 }

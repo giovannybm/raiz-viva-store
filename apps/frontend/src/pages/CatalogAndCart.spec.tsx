@@ -95,7 +95,9 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
     const user = userEvent.setup();
     renderAppAt('/');
 
-    expect(screen.getByText('Catálogo Botánico')).toBeInTheDocument();
+    expect(
+      screen.getByText('Pureza botánica para tu ritual diario'),
+    ).toBeInTheDocument();
     expect(screen.getByText(formatCOP(PRODUCT_IN_STOCK.priceCents))).toBeInTheDocument();
     expect(screen.getByText(formatCOP(PRODUCT_LOW_STOCK.priceCents))).toBeInTheDocument();
     expect(screen.getByText(formatCOP(PRODUCT_OUT_OF_STOCK.priceCents))).toBeInTheDocument();
@@ -135,9 +137,9 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
     expect(screen.getByText(PRODUCT_LOW_STOCK.name)).toBeInTheDocument();
     expect(screen.getByText(PRODUCT_OUT_OF_STOCK.name)).toBeInTheDocument();
 
-    // Filter by category (sidebar button)
-    const categoryButton = screen.getByRole('button', { name: 'Adaptógenos' });
-    await user.click(categoryButton);
+    // Filter by category (header or sidebar button)
+    const categoryButtons = screen.getAllByRole('button', { name: 'Adaptógenos' });
+    await user.click(categoryButtons[categoryButtons.length - 1]);
 
     expect(screen.getByText(PRODUCT_IN_STOCK.name)).toBeInTheDocument();
     expect(screen.queryByText(PRODUCT_LOW_STOCK.name)).not.toBeInTheDocument();
@@ -160,8 +162,8 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
       screen.getByRole('button', { name: /lote y trazabilidad/i }),
     );
     expect(
-      screen.getByText(new RegExp(PRODUCT_LOW_STOCK.batchNumber)),
-    ).toBeInTheDocument();
+      screen.getAllByText(new RegExp(PRODUCT_LOW_STOCK.batchNumber)).length,
+    ).toBeGreaterThanOrEqual(1);
 
     // Quantity stepper starts at 1 and caps at stock = 2
     const incrementButton = screen.getByRole('button', {
