@@ -1,0 +1,199 @@
+import { randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Test } from '@nestjs/testing';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { BASE_FEE_CENTS, calculateOrderTotalCents, calculateShippingCents } from '@raiz-viva/shared';
+import { parse } from 'dotenv';
+import { Pool } from 'pg';
+import { SettleTransactionUseCase } from '../src/application/checkout/settle-transaction.use-case';
+import { TRANSACTION_REPOSITORY_PORT } from '../src/domain/ports/transaction.repository.port';
+import { PrismaClient, type Prisma } from '../src/generated/prisma/client';
+import { PrismaService } from '../src/infrastructure/persistence/prisma.service';
+import { PrismaTransactionRepository } from '../src/infrastructure/persistence/repositories/prisma-transaction.repository';
+
+// Count all sessions blocked by this test's row lock, including indirect waiters.
+async function waitForContenders(gate: Prisma.TransactionClient, expected: number) {
+  const deadline = Date.now() + 3_000;
+  let count: number;
+  do {
+    [{ count }] = await gate.$queryRaw<[{ count: number }]>`
+      WITH RECURSIVE wait_edges AS (
+        SELECT DISTINCT pid, unnest(pg_blocking_pids(pid)) AS blocker
+        FROM pg_locks WHERE NOT granted AND pid IS NOT NULL
+      ), blocked(pid) AS (
+        SELECT pid FROM wait_edges WHERE blocker = pg_backend_pid()
+        UNION
+        SELECT w.pid FROM wait_edges w JOIN blocked b ON w.blocker = b.pid
+      )
+      SELECT count(*)::int AS count FROM blocked
+    `;
+    if (count === expected) return;
+    await delay(10);
+  } while (Date.now() < deadline);
+  throw new Error(`Expected ${expected} settlement lock waiter(s); observed ${count}`);
+}
+
+function expectStockConflict(result: Awaited<ReturnType<SettleTransactionUseCase['execute']>>, transactionId: string, productId: string) {
+  expect(result).toMatchObject({
+    ok: false,
+    error: { code: 'INSUFFICIENT_STOCK', httpStatus: 409, details: { transactionId, productId } },
+  });
+}
+
+describe('Inventory settlement with PostgreSQL', () => {
+  let pool: Pool | undefined;
+  let db: PrismaClient;
+  let repo: PrismaTransactionRepository;
+  let settle: SettleTransactionUseCase;
+  const schema = `settlement_${randomUUID().replaceAll('-', '')}`;
+  let ownsSchema = false;
+  const priceCents = 10_000;
+
+  beforeAll(async () => {
+    const originalUrl = process.env.DATABASE_URL;
+    const configuredUrl = originalUrl ?? parse(readFileSync('.env')).DATABASE_URL;
+    const url = URL.parse(configuredUrl ?? '');
+    if (!url || !['postgresql:', 'postgres:'].includes(url.protocol) ||
+        !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+        url.searchParams.has('host') || url.searchParams.has('hostaddr')) {
+      throw new Error('Settlement integration tests require a local PostgreSQL test database');
+    }
+    // Keep fixtures invisible to catalog tests in parallel Jest workers.
+    const migrationsDir = join(__dirname, '../prisma/migrations');
+    const migrations = readdirSync(migrationsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+      .map((name) => readFileSync(join(migrationsDir, name, 'migration.sql'), 'utf8'));
+    pool = new Pool({ connectionString: configuredUrl, options: `-c search_path=${schema}` });
+    // One PostgreSQL batch: a failed migration also rolls back schema creation.
+    await pool.query(`CREATE SCHEMA "${schema}";\n${migrations.join('\n')}`);
+    ownsSchema = true;
+    db = new PrismaClient({ adapter: new PrismaPg(pool, { schema }) });
+    const module = await Test.createTestingModule({
+      providers: [
+        { provide: PrismaService, useValue: db },
+        { provide: TRANSACTION_REPOSITORY_PORT, useClass: PrismaTransactionRepository },
+        SettleTransactionUseCase,
+      ],
+    }).compile();
+    repo = module.get(TRANSACTION_REPOSITORY_PORT);
+    settle = module.get(SettleTransactionUseCase);
+  }, 15_000);
+
+  afterAll(async () => {
+    try {
+      await db?.$disconnect();
+    } finally {
+      try {
+        // Delete only the namespace created by this suite, even after assertions fail.
+        if (ownsSchema) await pool?.query(`DROP SCHEMA "${schema}" CASCADE`);
+      } finally {
+        await pool?.end();
+      }
+    }
+  });
+
+  async function createProduct(stock: number, id = randomUUID()) {
+    return db.product.create({
+      data: {
+        id, stock, priceCents, slug: `settlement-${id}`, name: 'Test product',
+        description: 'Inventory settlement fixture', category: 'test', certifications: [],
+        activeIngredients: 'Test ingredient', dosage: 'One unit', batchNumber: id,
+        presentation: 'Unit', imageUrl: 'https://example.test/product.png',
+      },
+    });
+  }
+
+  async function placeOrder(...ids: string[]) {
+    const key = randomUUID();
+    const email = `settlement-${key}@example.test`;
+    const subtotalCents = ids.length * priceCents;
+    const order = await repo.createPending({
+      reference: `test-order-${key}`, currency: 'COP', subtotalCents, baseFeeCents: BASE_FEE_CENTS,
+      shippingFeeCents: calculateShippingCents(subtotalCents), totalAmountCents: calculateOrderTotalCents(subtotalCents),
+      customer: { email, fullName: 'Test buyer', phone: '3001234567' },
+      delivery: { address: 'Test address', city: 'Bogotá', department: 'Bogotá' },
+      items: ids.map((productId) => ({ productId, quantity: 1, unitPriceCents: priceCents })),
+    });
+    expect(order).toMatchObject({ status: 'PENDING', delivery: { status: 'PENDING' } });
+    return order.transactionId;
+  }
+
+  const persisted = (id: string) => db.transaction.findUniqueOrThrow({ where: { id }, include: { delivery: true } });
+  const stock = async (id: string) => (await db.product.findUniqueOrThrow({ where: { id } })).stock;
+  const approve = (transactionId: string) => settle.execute({ transactionId, status: 'APPROVED' });
+
+  async function approveAgainstLockedStock(
+    productId: string,
+    orders: string[],
+    exhaust?: { earlierId: string },
+  ) {
+    const pending: ReturnType<typeof approve>[] = [];
+    try {
+      await db.$transaction(async (gate) => {
+        if (exhaust) {
+          // Until this commits, settlement sees the old stock and waits on the update.
+          await gate.product.update({ where: { id: productId }, data: { stock: { decrement: 1 } } });
+        } else {
+          await gate.$queryRaw`SELECT id FROM products WHERE id = ${productId}::uuid FOR NO KEY UPDATE`;
+        }
+        pending.push(...orders.map(approve));
+        await waitForContenders(gate, orders.length);
+        if (exhaust) {
+          // The earlier row must already be locked by the decrement, or this
+          // fixture would only test exhaustion, not partial-write rollback.
+          const unlocked = await gate.$queryRaw`
+            SELECT id FROM products WHERE id = ${exhaust.earlierId}::uuid FOR NO KEY UPDATE SKIP LOCKED
+          `;
+          expect(unlocked).toEqual([]);
+        }
+      }, { timeout: 8_000 });
+      return await Promise.all(pending);
+    } finally {
+      // If an assertion or the lock gate fails, drain the writers before fixture cleanup.
+      await Promise.allSettled(pending);
+    }
+  }
+
+  it('approves only one of two orders contending for the last unit', async () => {
+    const product = await createProduct(1);
+    const orders = [await placeOrder(product.id), await placeOrder(product.id)];
+    expect(new Set(orders).size).toBe(2);
+
+    const results = await approveAgainstLockedStock(product.id, orders);
+
+    expect(results.filter(({ ok }) => ok)).toHaveLength(1);
+    for (const [index, result] of results.entries()) {
+      const orderId = orders[index];
+      const stored = await persisted(orderId);
+      if (result.ok) {
+        expect(result.value).toMatchObject({ transactionId: orderId, status: 'APPROVED', delivery: { status: 'CONFIRMED' } });
+        expect(stored).toMatchObject({ status: 'APPROVED', delivery: { status: 'CONFIRMED' } });
+      } else {
+        expectStockConflict(result, orderId, product.id);
+        expect(stored).toMatchObject({ status: 'ERROR', delivery: { status: 'CANCELLED' } });
+      }
+    }
+    expect(await stock(product.id)).toBe(0);
+  }, 20_000);
+
+  it('rolls back the earlier decrement when the later sorted product runs out', async () => {
+    const [earlierId, laterId] = [randomUUID(), randomUUID()].sort();
+    const earlier = await createProduct(2, earlierId);
+    const later = await createProduct(1, laterId);
+    // Submit in reverse order so input order cannot account for the observed lock order.
+    const orderId = await placeOrder(later.id, earlier.id);
+
+    const [result] = await approveAgainstLockedStock(later.id, [orderId], { earlierId: earlier.id });
+
+    const stored = await persisted(orderId);
+    expect({
+      status: stored.status, deliveryStatus: stored.delivery.status,
+      earlierStock: await stock(earlier.id), laterStock: await stock(later.id),
+    }).toEqual({ status: 'ERROR', deliveryStatus: 'CANCELLED', earlierStock: earlier.stock, laterStock: 0 });
+    expectStockConflict(result, orderId, later.id);
+  }, 20_000);
+});
