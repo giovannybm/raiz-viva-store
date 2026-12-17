@@ -1,0 +1,111 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TransactionStatus {
+  PENDING
+  APPROVED
+  DECLINED
+  VOIDED
+  ERROR
+}
+
+model Product {
+  id                String            @id @default(uuid()) @db.Uuid
+  slug              String            @unique
+  name              String
+  description       String
+  category          String
+  certifications    String[]
+  activeIngredients String            @map("active_ingredients")
+  dosage            String
+  batchNumber       String            @map("batch_number")
+  presentation      String
+  imageUrl          String            @map("image_url")
+  priceCents        Int               @map("price_cents")
+  stock             Int
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+  transactionItems  TransactionItem[]
+
+  @@index([category])
+  @@map("products")
+}
+
+model Customer {
+  id           String        @id @default(uuid()) @db.Uuid
+  fullName     String        @map("full_name")
+  email        String
+  phone        String
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  deliveries   Delivery[]
+  transactions Transaction[]
+
+  @@index([email])
+  @@map("customers")
+}
+
+model Delivery {
+  id           String       @id @default(uuid()) @db.Uuid
+  customerId   String       @map("customer_id") @db.Uuid
+  address      String
+  city         String
+  department   String
+  postalCode   String?      @map("postal_code")
+  notes        String?
+  status       String       @default("PENDING")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+  customer     Customer     @relation(fields: [customerId], references: [id])
+  transaction  Transaction?
+
+  @@index([customerId])
+  @@map("deliveries")
+}
+
+model Transaction {
+  id                   String            @id @default(uuid()) @db.Uuid
+  reference            String            @unique
+  gatewayTransactionId String?           @unique @map("gateway_transaction_id")
+  customerId           String            @map("customer_id") @db.Uuid
+  deliveryId           String            @unique @map("delivery_id") @db.Uuid
+  status               TransactionStatus @default(PENDING)
+  currency             String            @default("COP")
+  subtotalCents        Int               @map("subtotal_cents")
+  baseFeeCents         Int               @map("base_fee_cents")
+  shippingFeeCents     Int               @map("shipping_fee_cents")
+  totalAmountCents     Int               @map("total_amount_cents")
+  statusMessage        String?           @map("status_message")
+  createdAt            DateTime          @default(now()) @map("created_at")
+  updatedAt            DateTime          @updatedAt @map("updated_at")
+  customer             Customer          @relation(fields: [customerId], references: [id])
+  delivery             Delivery          @relation(fields: [deliveryId], references: [id])
+  items                TransactionItem[]
+
+  @@index([customerId])
+  @@index([status])
+  @@map("transactions")
+}
+
+model TransactionItem {
+  id             String      @id @default(uuid()) @db.Uuid
+  transactionId  String      @map("transaction_id") @db.Uuid
+  productId      String      @map("product_id") @db.Uuid
+  quantity       Int
+  unitPriceCents Int         @map("unit_price_cents")
+  lineTotalCents Int         @map("line_total_cents")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  transaction    Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  product        Product     @relation(fields: [productId], references: [id])
+
+  @@index([transactionId])
+  @@index([productId])
+  @@map("transaction_items")
+}
