@@ -4,6 +4,7 @@ import { CheckHealthUseCase } from './application/health/check-health.use-case';
 import { DATABASE_HEALTH_PORT } from './domain/ports/database-health.port';
 import { validateEnv } from './infrastructure/config/env.validation';
 import { HealthController } from './infrastructure/http/controllers/health.controller';
+import { CheckoutModule } from './infrastructure/http/modules/checkout.module';
 import { ProductsModule } from './infrastructure/http/modules/products.module';
 import { PrismaHealthAdapter } from './infrastructure/persistence/prisma-health.adapter';
 import { PrismaModule } from './infrastructure/persistence/prisma.module';
@@ -16,6 +17,7 @@ import { PrismaModule } from './infrastructure/persistence/prisma.module';
     }),
     PrismaModule,
     ProductsModule,
+    CheckoutModule,
   ],
   controllers: [HealthController],
   providers: [
