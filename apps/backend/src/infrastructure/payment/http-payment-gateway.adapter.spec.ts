@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -7,10 +5,8 @@ import {
   PaymentFailedError,
   PaymentGatewayUnavailableError,
 } from '../../domain/errors/domain.error';
-import type {
-  CreateGatewayCardTransactionInput,
-  PaymentGatewayPort,
-} from '../../domain/ports/payment-gateway.port';
+import type { CreateGatewayCardTransactionInput } from '../../domain/ports/payment-gateway.port';
+import { HttpPaymentGatewayAdapter } from './http-payment-gateway.adapter';
 
 const baseUrl = 'https://gateway.example.test/v1';
 const publicKey = 'fixture-public';
@@ -51,9 +47,7 @@ function setup(overrides: Record<string, string> = {}) {
   const fetchImpl = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>();
   const sleep = jest.fn(async (_ms: number) => {});
   const clock = { sleep, random: () => 0.5 };
-  const adapter: PaymentGatewayPort = existsSync(join(__dirname, 'http-payment-gateway.adapter.ts'))
-    ? new (require('./http-payment-gateway.adapter').HttpPaymentGatewayAdapter)(config, fetchImpl, clock)
-    : {} as PaymentGatewayPort;
+  const adapter = new HttpPaymentGatewayAdapter(config, fetchImpl, clock);
   return { adapter, fetchImpl, sleep };
 }
 
@@ -66,7 +60,7 @@ describe('HttpPaymentGatewayAdapter', () => {
     fetchImpl.mockResolvedValueOnce(httpError(503)).mockResolvedValueOnce(httpError(429))
       .mockResolvedValueOnce(json({ ...merchant, ignored: true }));
 
-    expect(await adapter.getAcceptanceTokens?.()).toEqual({
+    expect(await adapter.getAcceptanceTokens()).toEqual({
       acceptanceToken: 'terms', acceptancePermalink: 'https://example.test/terms.pdf',
       personalDataAuthToken: 'privacy', personalDataAuthPermalink: 'https://example.test/privacy.pdf',
     });
@@ -189,6 +183,20 @@ describe('HttpPaymentGatewayAdapter', () => {
       expect(fetchImpl).not.toHaveBeenCalled();
     },
   );
+
+  it('rejects an insecure gateway URL without sending credentials', async () => {
+    const { adapter, fetchImpl } = setup({ PAYMENT_GATEWAY_URL: 'http://gateway.example.test/v1' });
+    await expect(adapter.createCardTransaction(input)).rejects.toBeInstanceOf(PaymentGatewayUnavailableError);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('does not follow or retry a card creation redirect', async () => {
+    const { adapter, fetchImpl } = setup();
+    fetchImpl.mockResolvedValueOnce(Response.redirect('https://other.example.test/transactions', 307));
+    await expect(adapter.createCardTransaction(input)).rejects.toBeInstanceOf(PaymentGatewayUnavailableError);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0]?.[1]?.redirect).toBe('manual');
+  });
 
   it('rejects malformed successful gateway payloads without retrying', async () => {
     const { adapter, fetchImpl, sleep } = setup();

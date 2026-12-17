@@ -1,0 +1,213 @@
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { TransactionStatus, type AcceptanceTokensDto } from '@raiz-viva/shared';
+import {
+  defaultBackoffClock,
+  retryWithExponentialBackoff,
+  type BackoffClock,
+} from '../../application/common/exponential-backoff';
+import {
+  GatewayTimeoutError,
+  PaymentFailedError,
+  PaymentGatewayUnavailableError,
+} from '../../domain/errors/domain.error';
+import type {
+  CreateGatewayCardTransactionInput,
+  PaymentGatewayPort,
+  PaymentGatewayStatusResult,
+} from '../../domain/ports/payment-gateway.port';
+import type {
+  GatewayMerchantResponse,
+  GatewayTransactionPayload,
+  GatewayTransactionResponse,
+} from './payment-gateway.types';
+
+const statuses: ReadonlySet<string> = new Set(Object.values(TransactionStatus));
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0;
+
+type Endpoint = '/merchants/:publicKey' | '/transactions/:id' | '/transactions';
+
+class GatewayHttpFailure extends Error {
+  constructor(readonly status: number) {
+    super('Unexpected payment gateway HTTP status');
+  }
+}
+
+class GatewayTransportFailure extends Error {
+  constructor() {
+    super('Payment gateway transport failure');
+  }
+}
+
+@Injectable()
+export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
+  private readonly logger = new Logger(HttpPaymentGatewayAdapter.name);
+
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly fetchImpl: typeof fetch = fetch,
+    @Optional() private readonly clock: BackoffClock = defaultBackoffClock,
+  ) {}
+
+  async getAcceptanceTokens(): Promise<AcceptanceTokensDto> {
+    const { baseUrl, publicKey } = this.getConfig();
+    const response = await this.request<GatewayMerchantResponse>(
+      `${baseUrl}/merchants/${this.pathSegment(publicKey)}`, '/merchants/:publicKey',
+      { method: 'GET' },
+    );
+    const acceptance = response?.data?.presigned_acceptance;
+    const personal = response?.data?.presigned_personal_data_auth;
+    if (!isNonEmptyString(acceptance?.acceptance_token) || !isNonEmptyString(acceptance?.permalink) ||
+        !isNonEmptyString(personal?.acceptance_token) || !isNonEmptyString(personal?.permalink)) {
+      throw new PaymentGatewayUnavailableError();
+    }
+    return {
+      acceptanceToken: acceptance.acceptance_token,
+      acceptancePermalink: acceptance.permalink,
+      personalDataAuthToken: personal.acceptance_token,
+      personalDataAuthPermalink: personal.permalink,
+    };
+  }
+
+  async getTransactionStatus(gatewayTransactionId: string): Promise<PaymentGatewayStatusResult> {
+    const { baseUrl, privateKey } = this.getConfig();
+    const response = await this.request<GatewayTransactionResponse>(
+      `${baseUrl}/transactions/${this.pathSegment(gatewayTransactionId)}`, '/transactions/:id',
+      { method: 'GET', headers: { Authorization: `Bearer ${privateKey}` } },
+    );
+    return this.mapTransaction(response);
+  }
+
+  async createCardTransaction(input: CreateGatewayCardTransactionInput): Promise<PaymentGatewayStatusResult> {
+    const { baseUrl, privateKey } = this.getConfig();
+    const address = input.shippingAddress;
+    const payload: GatewayTransactionPayload = {
+      acceptance_token: input.acceptanceToken,
+      accept_personal_auth: input.acceptPersonalAuth,
+      amount_in_cents: input.amountInCents,
+      currency: input.currency,
+      customer_email: input.customerEmail,
+      reference: input.reference,
+      signature: input.integritySignature,
+      payment_method: { type: 'CARD', token: input.cardToken, installments: input.installments },
+      customer_data: { full_name: input.customerFullName, phone_number: input.customerPhone },
+      shipping_address: {
+        address_line_1: address.addressLine1,
+        city: address.city,
+        region: address.department,
+        country: address.country,
+        phone_number: address.phoneNumber,
+        postal_code: address.postalCode,
+      },
+    };
+    const reference = /^[\w-]{1,80}$/.test(input.reference) &&
+      ![privateKey, input.cardToken, input.acceptanceToken, input.acceptPersonalAuth, input.integritySignature]
+        .some((secret) => secret && input.reference.includes(secret))
+      ? input.reference : undefined;
+    const response = await this.request<GatewayTransactionResponse>(
+      `${baseUrl}/transactions`, '/transactions',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${privateKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      reference,
+    );
+    return this.mapTransaction(response);
+  }
+
+  private getConfig() {
+    const rawUrl = this.config.get<string>('PAYMENT_GATEWAY_URL')?.trim();
+    const publicKey = this.config.get<string>('PAYMENT_PUBLIC_KEY')?.trim();
+    const privateKey = this.config.get<string>('PAYMENT_PRIVATE_KEY')?.trim();
+    const url = rawUrl ? URL.parse(rawUrl) : null;
+    if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+        !publicKey || !privateKey) {
+      throw new PaymentGatewayUnavailableError('Payment gateway is not configured');
+    }
+    return { baseUrl: url.href.replace(/\/+$/, ''), publicKey, privateKey };
+  }
+
+  private pathSegment(value: string): string {
+    if (!value.trim() || value === '.' || value === '..') {
+      throw new PaymentGatewayUnavailableError();
+    }
+    return encodeURIComponent(value);
+  }
+
+  private mapTransaction(response: GatewayTransactionResponse): PaymentGatewayStatusResult {
+    const data = response?.data;
+    if (!isNonEmptyString(data?.id) || !statuses.has(data.status) ||
+        (data.status_message != null && typeof data.status_message !== 'string')) {
+      throw new PaymentGatewayUnavailableError();
+    }
+    return {
+      gatewayTransactionId: data.id,
+      status: data.status,
+      ...(data.status_message == null ? {} : { statusMessage: data.status_message }),
+    };
+  }
+
+  private async request<T>(
+    url: string,
+    endpoint: Endpoint,
+    init: RequestInit & { method: 'GET' | 'POST' },
+    reference?: string,
+  ): Promise<T> {
+    const isWrite = init.method === 'POST';
+    let attempt = 0;
+    try {
+      return await retryWithExponentialBackoff(async () => {
+        attempt++;
+        const signal = AbortSignal.timeout(10_000);
+        let response: Response;
+        try {
+          // Do not follow redirects: they can replay a POST or forward its sensitive body.
+          response = await this.fetchImpl(url, { ...init, signal, redirect: 'manual' });
+        } catch {
+          throw new GatewayTransportFailure();
+        }
+        if (!response.ok) {
+          void response.body?.cancel().catch(() => {});
+          throw new GatewayHttpFailure(response.status);
+        }
+        try {
+          return await response.json() as T;
+        } catch (error) {
+          if (error instanceof SyntaxError) throw new PaymentGatewayUnavailableError();
+          throw new GatewayTransportFailure();
+        }
+      }, {
+        maxAttempts: 3,
+        baseDelayMs: 250,
+        maxDelayMs: 2000,
+        clock: this.clock,
+        shouldRetry: (error) => {
+          if (error instanceof GatewayHttpFailure) {
+            return error.status === 429 || (isWrite ? error.status === 503 : error.status >= 500 && error.status < 600);
+          }
+          // A transport failure is ambiguous for a non-idempotent transaction creation.
+          return !isWrite && error instanceof GatewayTransportFailure;
+        },
+        onRetry: (_, __, error) => this.logFailure(endpoint, attempt, error, reference),
+      });
+    } catch (error) {
+      this.logFailure(endpoint, attempt, error, reference);
+      if (isWrite && error instanceof GatewayTransportFailure) throw new GatewayTimeoutError();
+      if (isWrite && error instanceof GatewayHttpFailure && error.status >= 400 && error.status < 500 && error.status !== 429) {
+        throw new PaymentFailedError();
+      }
+      throw new PaymentGatewayUnavailableError();
+    }
+  }
+
+  private logFailure(endpoint: Endpoint, attempt: number, error: unknown, reference?: string): void {
+    this.logger.warn({
+      endpoint,
+      attempt,
+      ...(error instanceof GatewayHttpFailure ? { status: error.status } : {}),
+      ...(reference ? { reference } : {}),
+    });
+  }
+}
