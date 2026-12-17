@@ -62,7 +62,7 @@ function extractErrorPayload(body: unknown, status: number, statusText: string):
   };
 }
 
-const DEV_GET_RETRY_DELAYS_MS = [600, 1200, 2000] as const;
+const DEV_GET_RETRY_DELAYS_MS = [500, 1000, 1500, 2500] as const;
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
