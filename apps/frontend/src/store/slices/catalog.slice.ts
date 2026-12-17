@@ -42,19 +42,28 @@ const initialState: CatalogState = {
 export const fetchCatalog = createAsyncThunk<
   ProductDto[],
   void,
-  { rejectValue: string }
->('catalog/fetchCatalog', async (_, { rejectWithValue }) => {
-  try {
-    const response = await fetchProducts();
-    return response.items;
-  } catch (error) {
-    const message =
-      error instanceof Error && error.message
-        ? error.message
-        : 'No pudimos cargar el catálogo en este momento.';
-    return rejectWithValue(message);
-  }
-});
+  { state: CatalogRootSlice; rejectValue: string }
+>(
+  'catalog/fetchCatalog',
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await fetchProducts();
+      return response.items;
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : 'No pudimos cargar el catálogo en este momento.';
+      return rejectWithValue(message);
+    }
+  },
+  {
+    condition: (_, { getState }) => {
+      const { status } = getState().catalog;
+      return status !== 'loading';
+    },
+  },
+);
 
 export const catalogSlice = createSlice({
   name: 'catalog',

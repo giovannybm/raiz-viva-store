@@ -62,38 +62,85 @@ function extractErrorPayload(body: unknown, status: number, statusText: string):
   };
 }
 
+const DEV_GET_RETRY_DELAYS_MS = [600, 1200, 2000] as const;
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function shouldRetryDevProxy(
+  method: string,
+  status: number | null,
+  hasJsonBody: boolean,
+): boolean {
+  if (!import.meta.env.DEV || import.meta.env.MODE === 'test') {
+    return false;
+  }
+  if (method !== 'GET') {
+    return false;
+  }
+  // Network failure (status === null) or Vite proxy 500/502/503/504 without JSON error payload
+  if (status === null) {
+    return true;
+  }
+  return !hasJsonBody && (status === 500 || status === 502 || status === 503 || status === 504);
+}
+
 export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const url = `${resolveApiBaseUrl()}${normalizedPath}`;
+  const method = (init?.method ?? 'GET').toUpperCase();
 
   const headers = new Headers(init?.headers);
   if (!headers.has('Accept')) {
     headers.set('Accept', 'application/json');
   }
 
-  const response = await fetch(url, {
-    ...init,
-    headers,
-  });
-
-  const text = await response.text();
-  let parsed: unknown = null;
-  if (text.length > 0) {
+  for (let attempt = 0; ; attempt += 1) {
+    let response: Response;
     try {
-      parsed = JSON.parse(text) as unknown;
-    } catch {
-      parsed = null;
+      response = await fetch(url, {
+        ...init,
+        headers,
+      });
+    } catch (error) {
+      if (
+        attempt < DEV_GET_RETRY_DELAYS_MS.length &&
+        shouldRetryDevProxy(method, null, false)
+      ) {
+        await wait(DEV_GET_RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+      throw error;
     }
-  }
 
-  if (!response.ok) {
-    const { code, message, details } = extractErrorPayload(
-      parsed,
-      response.status,
-      response.statusText,
-    );
-    throw new ApiError(response.status, code, message, details);
-  }
+    const text = await response.text();
+    let parsed: unknown = null;
+    if (text.length > 0) {
+      try {
+        parsed = JSON.parse(text) as unknown;
+      } catch {
+        parsed = null;
+      }
+    }
 
-  return parsed as T;
+    if (!response.ok) {
+      if (
+        attempt < DEV_GET_RETRY_DELAYS_MS.length &&
+        shouldRetryDevProxy(method, response.status, parsed !== null)
+      ) {
+        await wait(DEV_GET_RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+
+      const { code, message, details } = extractErrorPayload(
+        parsed,
+        response.status,
+        response.statusText,
+      );
+      throw new ApiError(response.status, code, message, details);
+    }
+
+    return parsed as T;
+  }
 }
