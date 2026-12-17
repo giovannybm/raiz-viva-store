@@ -84,21 +84,37 @@ describe('SettleTransactionUseCase', () => {
     expect(repo.markTerminalNonApproved).not.toHaveBeenCalled();
   });
 
-  it('returns HTTP 409 with product and transaction IDs on concurrent stock exhaustion', async () => {
+  it('returns HTTP 409 with safe transaction identity and compensationStatus on paid stock exhaustion', async () => {
     const repo = createFakeTransactionRepo();
     repo.settleApprovedAtomically.mockResolvedValue({
       outcome: 'INSUFFICIENT_STOCK',
       productId,
-      transaction: { ...pending, status: 'ERROR', delivery: { ...pending.delivery, status: 'CANCELLED' } },
+      transaction: {
+        ...pending,
+        status: 'ERROR',
+        statusMessage: 'COMPENSATION_PENDING: Payment approved but stock was exhausted during final settlement; manual compensation is pending',
+        delivery: { ...pending.delivery, status: 'CANCELLED' },
+      },
     });
 
     const result = await new SettleTransactionUseCase(repo).execute({ transactionId, status: 'APPROVED' });
 
     expect(result).toMatchObject({
       ok: false,
-      error: { code: 'INSUFFICIENT_STOCK', httpStatus: 409, details: { productId, transactionId } },
+      error: {
+        code: 'INSUFFICIENT_STOCK',
+        httpStatus: 409,
+        details: {
+          productId,
+          transactionId,
+          compensationStatus: 'COMPENSATION_PENDING',
+        },
+      },
     });
-    if (!result.ok) expect(result.error).toBeInstanceOf(InsufficientStockError);
+    if (!result.ok) {
+      expect(result.error).toBeInstanceOf(InsufficientStockError);
+      expect(result.error.message.toLowerCase()).toContain('compensation');
+    }
   });
 
   it.each(['DECLINED', 'VOIDED', 'ERROR'] as const)('returns %s with cancelled delivery and no stock write', async (status) => {

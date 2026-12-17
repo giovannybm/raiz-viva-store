@@ -126,6 +126,7 @@ describe('Checkout API with PostgreSQL', () => {
         if (decrements._sum.quantity) {
           await tx.product.update({ where: { id: productId }, data: { stock: { increment: decrements._sum.quantity } } });
         }
+        await tx.paymentReconciliationCase.deleteMany({ where: { transaction: owned } });
         await tx.transaction.deleteMany({ where: owned });
         await tx.delivery.deleteMany({ where: owned });
         await tx.customer.deleteMany({ where: { email: input.customer.email } });
@@ -187,6 +188,7 @@ describe('Checkout API with PostgreSQL', () => {
     input.items = [{ productId, quantity: split }, { productId, quantity: startingStock - split + 1 }];
     const response = await submit().expect(409);
     expect(response.body.code).toBe('INSUFFICIENT_STOCK');
+    expect(response.body.details).toEqual({ productId });
     expect(gateway.createCardTransaction).not.toHaveBeenCalled();
     expect(await prisma.customer.count({ where: { email: input.customer.email } })).toBe(0);
     expect(await stock()).toBe(startingStock);
@@ -482,6 +484,7 @@ describe('Checkout recovery with real gateway adapter and PostgreSQL', () => {
       await prisma.$transaction(async (tx) => {
         const customers = await tx.customer.findMany({ where: { email: customerEmail }, select: { id: true } });
         const owned = { customerId: { in: customers.map(({ id }) => id) } };
+        await tx.paymentReconciliationCase.deleteMany({ where: { transaction: owned } });
         await tx.transaction.deleteMany({ where: owned });
         await tx.delivery.deleteMany({ where: owned });
         await tx.customer.deleteMany({ where: { email: customerEmail } });
@@ -664,5 +667,158 @@ describe('Checkout recovery with real gateway adapter and PostgreSQL', () => {
     expect((await prisma.product.findUniqueOrThrow({ where: { id: productId } })).stock).toBe(8);
     const postCalls = fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST');
     expect(postCalls).toHaveLength(1);
+  });
+
+  it('returns 409 with compensationStatus on paid stock exhaustion, replays persisted ERROR/CANCELLED, ignores duplicate webhooks, and exposes safe operator lookup', async () => {
+    await prisma.product.update({ where: { id: productId }, data: { stock: 2 } });
+    const attemptKey = randomUUID();
+    const paidGatewayId = `gw-exhausted-${randomUUID()}`;
+    let submittedReference = '';
+    let submittedAmount = 0;
+
+    fetchSpy.mockImplementationOnce(async (url, init) => {
+      expect(url).toBe(`${gatewayBaseUrl}/transactions`);
+      expect(init?.method).toBe('POST');
+      const body = JSON.parse(String(init?.body)) as { reference: string; amount_in_cents: number; currency: string };
+      submittedReference = body.reference;
+      submittedAmount = body.amount_in_cents;
+      // Simulate a concurrent buyer consuming 1 of the 2 remaining units while gateway create is in flight.
+      await prisma.product.update({ where: { id: productId }, data: { stock: { decrement: 1 } } });
+      return Response.json({
+        data: {
+          id: paidGatewayId,
+          reference: body.reference,
+          amount_in_cents: body.amount_in_cents,
+          currency: body.currency,
+          status: 'APPROVED',
+        },
+      });
+    });
+
+    const initial = await api()
+      .post(checkoutRoute)
+      .set('Idempotency-Key', attemptKey)
+      .send(checkoutPayload())
+      .expect(409);
+
+    expect(initial.headers['cache-control']).toBe('no-store');
+    expect(initial.body).toMatchObject({
+      code: 'INSUFFICIENT_STOCK',
+      details: {
+        productId,
+        compensationStatus: 'COMPENSATION_PENDING',
+      },
+    });
+    const transactionId = initial.body.details?.transactionId as string;
+    expect(transactionId).toMatch(/^[0-9a-f-]{36}$/i);
+    for (const secret of [attemptKey, 'fixture-card-token', acceptance.acceptanceToken, acceptance.personalDataAuthToken, integrity, customerEmail]) {
+      expect(initial.text).not.toContain(secret);
+    }
+
+    // Stock remains 1 (not decremented by the loser), 1 reconciliation case exists, 1 gateway POST made.
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: productId } })).stock).toBe(1);
+    expect(await prisma.paymentReconciliationCase.count({ where: { transactionId } })).toBe(1);
+    expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+
+    // Status GET returns persisted ERROR/CANCELLED with explicit compensation-pending statusMessage.
+    const statusGet = await api().get(txnRoute(transactionId)).expect(200);
+    expect(statusGet.body).toMatchObject({
+      transactionId,
+      reference: submittedReference,
+      gatewayTransactionId: paidGatewayId,
+      status: 'ERROR',
+      delivery: { status: 'CANCELLED' },
+    });
+    expect(statusGet.body.statusMessage).toContain('COMPENSATION_PENDING');
+
+    // Same-key same-payload POST replay returns persisted ERROR/CANCELLED without a second charge or case.
+    const replay = await api()
+      .post(checkoutRoute)
+      .set('Idempotency-Key', attemptKey)
+      .send(checkoutPayload())
+      .expect(201);
+    expect(replay.body).toMatchObject({
+      transactionId,
+      reference: submittedReference,
+      gatewayTransactionId: paidGatewayId,
+      status: 'ERROR',
+      delivery: { status: 'CANCELLED' },
+    });
+    expect(replay.body.statusMessage).toContain('COMPENSATION_PENDING');
+    expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    expect(await prisma.paymentReconciliationCase.count({ where: { transactionId } })).toBe(1);
+
+    // Duplicate signed webhook deliveries for the same approved payment do not create another case or change stock.
+    const webhookPayload = transactionEvent({
+      reference: submittedReference,
+      totalAmountCents: submittedAmount,
+      gatewayTransactionId: paidGatewayId,
+    });
+    const webhookDeliveries = await Promise.all(
+      Array.from({ length: 2 }, () =>
+        api()
+          .post(eventsRoute)
+          .set('x-event-checksum', webhookPayload.signature.checksum)
+          .send(webhookPayload)
+          .expect(200),
+      ),
+    );
+    for (const { body } of webhookDeliveries) {
+      expect(body).toEqual({
+        received: true,
+        processed: true,
+        transactionId,
+        status: 'ERROR',
+      });
+    }
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: productId } })).stock).toBe(1);
+    expect(await prisma.paymentReconciliationCase.count({ where: { transactionId } })).toBe(1);
+    expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+
+    // Executable least-privilege read-only operator query returns only allowlisted columns (no PII or secrets).
+    const operatorRows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+      SELECT
+        c.status AS case_status,
+        c.reason,
+        c.created_at AS case_created_at,
+        c.transaction_id,
+        t.reference,
+        t.gateway_transaction_id,
+        t.total_amount_cents,
+        t.currency,
+        c.exhausted_product_id
+      FROM payment_reconciliation_cases c
+      INNER JOIN transactions t ON t.id = c.transaction_id
+      WHERE c.status = 'COMPENSATION_PENDING'
+        AND c.transaction_id = ${transactionId}::uuid
+      ORDER BY c.created_at ASC
+    `;
+    expect(operatorRows).toHaveLength(1);
+    const row = operatorRows[0]!;
+    expect(Object.keys(row).sort()).toEqual([
+      'case_created_at',
+      'case_status',
+      'currency',
+      'exhausted_product_id',
+      'gateway_transaction_id',
+      'reason',
+      'reference',
+      'total_amount_cents',
+      'transaction_id',
+    ]);
+    expect(row).toMatchObject({
+      case_status: 'COMPENSATION_PENDING',
+      reason: 'PAID_STOCK_EXHAUSTED',
+      transaction_id: transactionId,
+      reference: submittedReference,
+      gateway_transaction_id: paidGatewayId,
+      total_amount_cents: submittedAmount,
+      currency: 'COP',
+      exhausted_product_id: productId,
+    });
+    const serializedRow = JSON.stringify(row);
+    for (const forbidden of [customerEmail, 'Recovery Buyer', '3001234567', attemptKey, 'fixture-card-token']) {
+      expect(serializedRow).not.toContain(forbidden);
+    }
   });
 });

@@ -44,10 +44,14 @@ export class SettleTransactionUseCase {
       if (status === 'APPROVED') {
         const result = await this.transactionRepo.settleApprovedAtomically(input);
         if (result.outcome === 'INSUFFICIENT_STOCK') {
-          return err(new InsufficientStockError(undefined, {
-            productId: result.productId,
-            transactionId,
-          }));
+          return err(new InsufficientStockError(
+            'Payment was approved but inventory was exhausted during final settlement; manual compensation is pending',
+            {
+              productId: result.productId,
+              transactionId,
+              compensationStatus: 'COMPENSATION_PENDING',
+            },
+          ));
         }
         return ok(result.transaction);
       }

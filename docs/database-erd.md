@@ -2,10 +2,10 @@
 
 PostgreSQL 17 normalized relational schema managed with Prisma 7 (`apps/backend/prisma/schema.prisma`).
 
-- **Primary Keys:** UUID v4 (`@default(uuid()) @db.Uuid`) across all 5 tables.
+- **Primary Keys:** UUID v4 (`@default(uuid()) @db.Uuid`) across all 6 tables (`payment_reconciliation_cases` shares its 1:1 `transaction_id` PK/FK with `transactions.id`).
 - **Monetary Precision:** All COP amounts are stored strictly as integer cents (`INT4` / `Int`) to avoid floating-point rounding drift and payment gateway signature mismatches.
 - **Inventory Integrity:** Enforced at the database level via SQL `CHECK ("stock" >= 0)` (`products_stock_non_negative`).
-- **Idempotency & Uniqueness:** Enforced via `UNIQUE` constraints on `transactions.reference` and `transactions.gateway_transaction_id`.
+- **Idempotency & Uniqueness:** Enforced via `UNIQUE` constraints on `transactions.reference`, `transactions.gateway_transaction_id`, and `transactions.attempt_key_digest` (paired with `transactions.request_fingerprint` via `transactions_attempt_identity_paired_check`), plus 1:1 PK/FK uniqueness on `payment_reconciliation_cases.transaction_id`.
 
 ## Entity-Relationship Diagram
 
@@ -55,6 +55,8 @@ erDiagram
         uuid id PK
         string reference UK
         string gateway_transaction_id UK
+        string attempt_key_digest UK
+        string request_fingerprint
         uuid customer_id FK
         uuid delivery_id FK,UK
         TransactionStatus status
@@ -78,11 +80,21 @@ erDiagram
         timestamp created_at
     }
 
+    payment_reconciliation_cases {
+        uuid transaction_id PK,FK
+        PaymentReconciliationReason reason
+        PaymentReconciliationStatus status
+        uuid exhausted_product_id FK
+        timestamp created_at
+    }
+
     customers ||--o{ deliveries : "receives"
     customers ||--o{ transactions : "places"
     deliveries ||--|| transactions : "fulfills"
     transactions ||--|{ transaction_items : "contains"
     products ||--o{ transaction_items : "referenced_in"
+    transactions ||--o| payment_reconciliation_cases : "escalates_to"
+    products ||--o{ payment_reconciliation_cases : "exhausted_by"
 ```
 
 ## Enumerations
@@ -95,7 +107,19 @@ erDiagram
 | `APPROVED` | Payment authorized and captured; product stock atomically decremented |
 | `DECLINED` | Payment declined by issuing bank or payment gateway |
 | `VOIDED` | Transaction voided/cancelled |
-| `ERROR` | Payment gateway or processing error |
+| `ERROR` | Payment gateway or processing error (including paid stock exhaustion awaiting manual compensation) |
+
+### `PaymentReconciliationReason`
+
+| Value | Meaning |
+|-------|---------|
+| `PAID_STOCK_EXHAUSTED` | Payment was approved by the gateway, but final atomic inventory deduction failed due to concurrent stock exhaustion |
+
+### `PaymentReconciliationStatus`
+
+| Value | Meaning |
+|-------|---------|
+| `COMPENSATION_PENDING` | Case is open and awaits manual operator verification and compensation handoff |
 
 ## Table & Column Dictionary
 
@@ -180,7 +204,9 @@ Stores order financial breakdowns, payment gateway reconciliation identifiers, a
 |--------|------|----------|-----------------------|-------------|
 | `id` | `UUID` | No | `PK` | Unique internal transaction identifier |
 | `reference` | `TEXT` | No | `UNIQUE` (`transactions_reference_key`) | Unique merchant order reference sent to the payment gateway |
-| `gateway_transaction_id` | `TEXT` | Yes | `UNIQUE` (`transactions_gateway_transaction_id_key`) | External payment gateway transaction identifier |
+| `gateway_transaction_id` | `TEXT` | Yes | `UNIQUE` (`transactions_gateway_transaction_id_key`) | External payment gateway transaction identifier (non-rebindable once attached) |
+| `attempt_key_digest` | `TEXT` | Yes | `UNIQUE` (`transactions_attempt_key_digest_key`), paired CHECK | SHA-256 digest of the canonical client `Idempotency-Key` (never stores the raw key) |
+| `request_fingerprint` | `TEXT` | Yes | Paired CHECK (`transactions_attempt_identity_paired_check`) | Versioned HMAC-SHA256 fingerprint of the canonical validated checkout payload for replay verification |
 | `customer_id` | `UUID` | No | `FK -> customers.id`, Indexed (`transactions_customer_id_idx`) | Purchasing customer |
 | `delivery_id` | `UUID` | No | `FK -> deliveries.id`, `UNIQUE` (`transactions_delivery_id_key`) | 1:1 linked delivery record |
 | `status` | `TransactionStatus` | No | `DEFAULT 'PENDING'`, Indexed (`transactions_status_idx`) | Current payment transaction state |
@@ -195,7 +221,8 @@ Stores order financial breakdowns, payment gateway reconciliation identifiers, a
 
 **Indexes & Constraints:**
 - Primary Key: `transactions_pkey (id)`
-- Unique Indexes: `transactions_reference_key (reference)`, `transactions_gateway_transaction_id_key (gateway_transaction_id)`, `transactions_delivery_id_key (delivery_id)`
+- Unique Indexes: `transactions_reference_key (reference)`, `transactions_gateway_transaction_id_key (gateway_transaction_id)`, `transactions_attempt_key_digest_key (attempt_key_digest)`, `transactions_delivery_id_key (delivery_id)`
+- Check Constraint: `transactions_attempt_identity_paired_check CHECK (("attempt_key_digest" IS NULL) = ("request_fingerprint" IS NULL))`
 - Foreign Keys: `customer_id -> customers(id)`, `delivery_id -> deliveries(id)`
 - Indexes: `transactions_customer_id_idx (customer_id)`, `transactions_status_idx (status)`
 
@@ -219,3 +246,23 @@ Line-item snapshot capturing quantity and unit/line pricing at purchase time.
 - Primary Key: `transaction_items_pkey (id)`
 - Foreign Keys: `transaction_id -> transactions(id) ON DELETE CASCADE`, `product_id -> products(id)`
 - Indexes: `transaction_items_transaction_id_idx (transaction_id)`, `transaction_items_product_id_idx (product_id)`
+
+---
+
+### 6. `payment_reconciliation_cases`
+
+Durable one-to-one operator queue capturing approved payments that could not be fulfilled due to concurrent inventory exhaustion. Created atomically inside the same PostgreSQL transaction that rolls back stock decrements, marks `transactions.status = 'ERROR'`, and cancels delivery.
+
+| Column | Type | Nullable | Constraints / Default | Description |
+|--------|------|----------|-----------------------|-------------|
+| `transaction_id` | `UUID` | No | `PK`, `FK -> transactions.id ON DELETE RESTRICT` | 1:1 link to the affected transaction (prevents duplicate cases and accidental deletion) |
+| `reason` | `PaymentReconciliationReason` | No | `DEFAULT 'PAID_STOCK_EXHAUSTED'` | Machine-readable cause for manual reconciliation |
+| `status` | `PaymentReconciliationStatus` | No | `DEFAULT 'COMPENSATION_PENDING'` | Manual compensation lifecycle state |
+| `exhausted_product_id` | `UUID` | No | `FK -> products.id ON DELETE RESTRICT` | Product whose stock check failed during atomic settlement |
+| `created_at` | `TIMESTAMP(3)` | No | `DEFAULT CURRENT_TIMESTAMP` | Case creation timestamp |
+
+**Indexes & Constraints:**
+- Primary Key: `payment_reconciliation_cases_pkey (transaction_id)`
+- Foreign Keys: `payment_reconciliation_cases_transaction_id_fkey (transaction_id) REFERENCES transactions(id) ON DELETE RESTRICT ON UPDATE CASCADE`, `payment_reconciliation_cases_exhausted_product_id_fkey (exhausted_product_id) REFERENCES products(id) ON DELETE RESTRICT ON UPDATE CASCADE`
+- Queue Index: `payment_reconciliation_cases_status_created_at_idx (status, created_at)`
+- **Evidence & Data Minimization:** Operator evidence (`reference`, `gateway_transaction_id`, `total_amount_cents`, `currency`) is read via join on `transactions`. No customer PII, payment tokens, idempotency keys, or request fingerprints are duplicated into this table.
