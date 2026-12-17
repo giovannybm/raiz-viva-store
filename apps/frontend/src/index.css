@@ -1,0 +1,126 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+:root {
+  /* Canvas & ink — Stitch Raíz Viva (projects/8401151321567228243) */
+  --background: #FAF9F7;
+  --foreground: #1B1C1B;
+  --surface-panel: #F5F3F1;
+  --card: #FFFFFF;
+  --card-foreground: #1B1C1B;
+  --popover: #FFFFFF;
+  --popover-foreground: #1B1C1B;
+  --surface-frame: #EFEEEB;
+  --secondary: #F5F3F1;
+  --secondary-foreground: #1B1C1B;
+  --muted: #EFEEEB;
+  --muted-foreground: #424844;
+  --accent: #F5F3F1;
+  --accent-foreground: #192F23;
+  --border: #C2C8C2;
+  --input: #C2C8C2;
+  --ring: #192F23;
+
+  /* Botanical accent */
+  --primary: #192F23;
+  --primary-hover: #2F4538;
+  --primary-foreground: #FFFFFF;
+  --primary-container: #DDF7E5;
+
+  /* Destructive */
+  --destructive: #BA1A1A;
+  --destructive-foreground: #FFFFFF;
+  --destructive-container: #FFDAD6;
+  --destructive-ink: #93000A;
+
+  /* Semantic stock badges */
+  --stock-in-bg: #DBE5DC;
+  --stock-in-ink: #151D18;
+  --stock-low-bg: #FFECED;
+  --stock-low-ink: #3D2325;
+  --stock-out-bg: #FFDAD6;
+  --stock-out-ink: #93000A;
+
+  /* Typography */
+  --font-serif: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Jost", system-ui, sans-serif;
+  --font-mono: "Red Hat Mono", ui-monospace, monospace;
+
+  /* Editorial radii */
+  --radius: 2px;
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface-panel: var(--surface-panel);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-surface-frame: var(--surface-frame);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-container: var(--primary-container);
+
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-container: var(--destructive-container);
+  --color-destructive-ink: var(--destructive-ink);
+
+  --color-stock-in-bg: var(--stock-in-bg);
+  --color-stock-in-ink: var(--stock-in-ink);
+  --color-stock-low-bg: var(--stock-low-bg);
+  --color-stock-low-ink: var(--stock-low-ink);
+  --color-stock-out-bg: var(--stock-out-bg);
+  --color-stock-out-ink: var(--stock-out-ink);
+
+  --font-serif: var(--font-serif);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html,
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
