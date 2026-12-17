@@ -131,17 +131,29 @@ describe('HandlePaymentWebhookUseCase', () => {
     expect(getter).not.toHaveBeenCalled();
   });
 
-  it('requires an authenticated gateway read before claiming an unbound reference', async () => {
+  it('requires an authenticated gateway read before claiming an unbound reference and rejects individual field mismatches', async () => {
     const { webhook, repo, getter, settle } = setup();
     repo.findByGatewayTransactionId.mockResolvedValue(null);
     repo.findByReferenceWithDetails.mockResolvedValue({ ...pending, gatewayTransactionId: null });
-    getter.mockResolvedValueOnce({ ...payment, reference: 'different-ref' });
-    expect(await webhook.execute(event())).toEqual(ack);
+
+    const mismatches: Partial<PaymentGatewayStatusResult>[] = [
+      { gatewayTransactionId: 'other-gateway-id' },
+      { reference: 'different-ref' },
+      { amountInCents: pending.totalAmountCents + 1 },
+      { currency: 'USD' },
+      { status: 'DECLINED' },
+    ];
+    for (const mismatch of mismatches) {
+      getter.mockResolvedValueOnce({ ...payment, ...mismatch });
+      expect(await webhook.execute(event())).toEqual(ack);
+    }
     expect(repo.attachGatewayTransactionId).not.toHaveBeenCalled();
     expect(settle.execute).not.toHaveBeenCalled();
+
     expect(await webhook.execute(event())).toMatchObject({ ok: true, value: { processed: true, status: 'APPROVED' } });
     expect(getter).toHaveBeenCalledWith(gatewayId);
     expect(repo.attachGatewayTransactionId).toHaveBeenCalledWith(id, gatewayId);
+    expect(settle.execute).toHaveBeenCalledTimes(1);
   });
 
   it('corroborates a nonstandard signed layout before settling', async () => {

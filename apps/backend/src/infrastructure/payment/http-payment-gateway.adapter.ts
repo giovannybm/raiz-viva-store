@@ -178,7 +178,10 @@ export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
         try {
           return await response.json() as T;
         } catch (error) {
-          if (error instanceof SyntaxError) throw new PaymentGatewayUnavailableError();
+          if (error instanceof SyntaxError ||
+              (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'SyntaxError')) {
+            throw new PaymentGatewayUnavailableError();
+          }
           throw new GatewayTransportFailure();
         }
       }, {

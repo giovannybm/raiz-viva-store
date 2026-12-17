@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import {
   BASE_FEE_CENTS, calculateOrderTotalCents, calculateShippingCents, checkoutResultSchema,
@@ -266,6 +267,7 @@ describe('Checkout API with PostgreSQL', () => {
 describe('Checkout recovery with real gateway adapter and PostgreSQL', () => {
   let app: INestApplication;
   let prisma: PrismaService;
+  let gatewayBaseUrl: string;
   let productId: string;
   let customerEmail: string;
   let fetchSpy: jest.SpiedFunction<typeof fetch>;
@@ -301,6 +303,7 @@ describe('Checkout recovery with real gateway adapter and PostgreSQL', () => {
     configureApp(app);
     await app.listen(0, '127.0.0.1');
     prisma = app.get(PrismaService);
+    gatewayBaseUrl = app.get(ConfigService).get<string>('PAYMENT_GATEWAY_URL')!.trim().replace(/\/+$/, '');
   });
 
   beforeEach(async () => {
@@ -379,7 +382,7 @@ describe('Checkout recovery with real gateway adapter and PostgreSQL', () => {
     });
     expect(response.text).not.toContain('raw upstream overload body');
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(fetchSpy.mock.calls[0]?.[0]).toBe('https://gateway.example.test/v1/transactions');
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe(`${gatewayBaseUrl}/transactions`);
     expect(fetchSpy.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', redirect: 'manual' });
 
     const statusResponse = await api().get(txnRoute(result.transactionId)).expect(200);
@@ -396,5 +399,111 @@ describe('Checkout recovery with real gateway adapter and PostgreSQL', () => {
     expect(product.stock).toBe(10);
     expect(await prisma.transaction.count({ where: { id: result.transactionId } })).toBe(1);
     expect(await prisma.delivery.count({ where: { customer: { email: customerEmail } } })).toBe(1);
+  });
+
+  it('rejects conflicting evidence before binding and settles a corroborated late approval and racing duplicates once', async () => {
+    fetchSpy.mockRejectedValueOnce(new DOMException('request timed out', 'TimeoutError'));
+
+    const createResponse = await api().post(checkoutRoute).send(checkoutPayload()).expect(201);
+    const pending = checkoutResultSchema.parse(createResponse.body);
+    expect(pending).toMatchObject({
+      status: 'PENDING',
+      gatewayTransactionId: null,
+      statusMessage: 'GATEWAY_TIMEOUT',
+      delivery: { status: 'PENDING' },
+    });
+
+    const lateGatewayId = `gw-late-${randomUUID()}`;
+    const validEvent = transactionEvent({
+      reference: pending.reference,
+      totalAmountCents: pending.totalAmountCents,
+      gatewayTransactionId: lateGatewayId,
+    });
+
+    // 1. Forged signature rejected with 401 before lookup.
+    await api().post(eventsRoute).set('x-event-checksum', '0'.repeat(64)).send(validEvent).expect(401);
+
+    // 2. Valid signature with altered unsigned fields (currency, reference) and mismatched signed amount.
+    const alteredCurrency = structuredClone(validEvent);
+    alteredCurrency.data.transaction.currency = 'USD';
+    expect((await api().post(eventsRoute).set('x-event-checksum', alteredCurrency.signature.checksum).send(alteredCurrency).expect(200)).body)
+      .toEqual({ received: true, processed: false });
+
+    const alteredReference = structuredClone(validEvent);
+    alteredReference.data.transaction.reference = 'RV-TX-UNRELATED';
+    expect((await api().post(eventsRoute).set('x-event-checksum', alteredReference.signature.checksum).send(alteredReference).expect(200)).body)
+      .toEqual({ received: true, processed: false });
+
+    const mismatchedAmount = transactionEvent({
+      reference: pending.reference,
+      totalAmountCents: pending.totalAmountCents + 100,
+      gatewayTransactionId: lateGatewayId,
+    });
+    expect((await api().post(eventsRoute).set('x-event-checksum', mismatchedAmount.signature.checksum).send(mismatchedAmount).expect(200)).body)
+      .toEqual({ received: true, processed: false });
+
+    // 3. Valid event where authenticated gateway GET disagrees on each individual field.
+    const baseGatewayBody = {
+      id: lateGatewayId,
+      reference: pending.reference,
+      amount_in_cents: pending.totalAmountCents,
+      currency: 'COP',
+      status: 'APPROVED',
+    };
+    const gatewayMismatches = [
+      { id: 'gw-other-id' },
+      { reference: 'RV-TX-OTHER' },
+      { amount_in_cents: pending.totalAmountCents + 1 },
+      { currency: 'USD' },
+      { status: 'DECLINED' },
+    ];
+    for (const mismatch of gatewayMismatches) {
+      fetchSpy.mockResolvedValueOnce(Response.json({ data: { ...baseGatewayBody, ...mismatch } }));
+      const ignored = await api().post(eventsRoute)
+        .set('x-event-checksum', validEvent.signature.checksum)
+        .send(validEvent)
+        .expect(200);
+      expect(ignored.body).toEqual({ received: true, processed: false });
+    }
+
+    const stillPending = await prisma.transaction.findUniqueOrThrow({ where: { id: pending.transactionId } });
+    expect(stillPending).toMatchObject({ status: 'PENDING', gatewayTransactionId: null, statusMessage: 'GATEWAY_TIMEOUT' });
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: productId } })).stock).toBe(10);
+
+    // 4. Corroborated late approval with racing duplicate deliveries settles exactly once.
+    fetchSpy.mockImplementation(async (url, init) => {
+      if (url === `${gatewayBaseUrl}/transactions/${encodeURIComponent(lateGatewayId)}` && init?.method === 'GET') {
+        return Response.json({ data: baseGatewayBody });
+      }
+      throw new Error(`Unexpected outbound call: ${String(init?.method)} ${String(url)}`);
+    });
+
+    const deliveries = await Promise.all(
+      Array.from({ length: 2 }, () =>
+        api().post(eventsRoute)
+          .set('x-event-checksum', validEvent.signature.checksum)
+          .send(validEvent)
+          .expect(200),
+      ),
+    );
+    for (const { body } of deliveries) {
+      expect(body).toEqual({
+        received: true,
+        processed: true,
+        transactionId: pending.transactionId,
+        status: 'APPROVED',
+      });
+    }
+
+    const settled = await api().get(txnRoute(pending.transactionId)).expect(200);
+    expect(settled.body).toMatchObject({
+      transactionId: pending.transactionId,
+      gatewayTransactionId: lateGatewayId,
+      status: 'APPROVED',
+      delivery: { status: 'CONFIRMED' },
+    });
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: productId } })).stock).toBe(8);
+    const postCalls = fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST');
+    expect(postCalls).toHaveLength(1);
   });
 });

@@ -113,41 +113,57 @@ describe('HttpPaymentGatewayAdapter', () => {
     },
   );
 
-  it('does not retry transaction status validation errors', async () => {
+  it.each([400, 401, 403, 404])('does not retry transaction status permanent client or auth HTTP %i', async (status) => {
     const { adapter, fetchImpl, sleep } = setup();
-    fetchImpl.mockResolvedValueOnce(httpError(404));
+    fetchImpl.mockResolvedValueOnce(httpError(status));
     await expect(adapter.getTransactionStatus(transaction.id)).rejects.toBeInstanceOf(PaymentGatewayUnavailableError);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(sleep).not.toHaveBeenCalled();
   });
 
-  it('maps the authenticated card creation payload and retries explicit 429 and 503', async () => {
+  it('maps the authenticated card creation payload on success', async () => {
     const { adapter, fetchImpl, sleep } = setup();
-    fetchImpl.mockResolvedValueOnce(httpError(429)).mockResolvedValueOnce(httpError(503))
-      .mockResolvedValueOnce(json(transaction));
+    fetchImpl.mockResolvedValueOnce(json(transaction));
     await expect(adapter.createCardTransaction(input)).resolves.toEqual({
       ...binding, status: 'PENDING',
     });
-    expect(sleep.mock.calls).toEqual([[125], [250]]);
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
-    for (const [url, init] of fetchImpl.mock.calls) {
-      expect(url).toBe(`${baseUrl}/transactions`);
-      expect(init).toMatchObject({ method: 'POST', signal: expect.any(AbortSignal) });
-      const headers = new Headers(init?.headers);
-      expect(headers.get('Authorization')).toBe(`Bearer ${privateKey}`);
-      expect(headers.get('Content-Type')).toBe('application/json');
-      expect(JSON.parse(String(init?.body))).toEqual({
-        acceptance_token: 'fixture-terms', accept_personal_auth: 'fixture-data-terms',
-        amount_in_cents: 9200000, currency: 'COP', customer_email: 'buyer@example.test',
-        reference: 'order-123', signature: 'fixture-signature',
-        payment_method: { type: 'CARD', token: cardToken, installments: 1 },
-        customer_data: { full_name: 'Test Buyer', phone_number: '3001234567' },
-        shipping_address: {
-          address_line_1: 'Calle 100', city: 'Bogotá', region: 'Bogotá D.C.', country: 'CO',
-          phone_number: '3001234567', postal_code: '110111',
-        },
-      });
-    }
+    expect(sleep).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`${baseUrl}/transactions`);
+    expect(init).toMatchObject({ method: 'POST', redirect: 'manual', signal: expect.any(AbortSignal) });
+    const headers = new Headers(init?.headers);
+    expect(headers.get('Authorization')).toBe(`Bearer ${privateKey}`);
+    expect(headers.get('Content-Type')).toBe('application/json');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      acceptance_token: 'fixture-terms', accept_personal_auth: 'fixture-data-terms',
+      amount_in_cents: 9200000, currency: 'COP', customer_email: 'buyer@example.test',
+      reference: 'order-123', signature: 'fixture-signature',
+      payment_method: { type: 'CARD', token: cardToken, installments: 1 },
+      customer_data: { full_name: 'Test Buyer', phone_number: '3001234567' },
+      shipping_address: {
+        address_line_1: 'Calle 100', city: 'Bogotá', region: 'Bogotá D.C.', country: 'CO',
+        phone_number: '3001234567', postal_code: '110111',
+      },
+    });
+  });
+
+  it.each([429, 503])('never repeats a card creation on bare HTTP %i', async (status) => {
+    const { adapter, fetchImpl, sleep } = setup();
+    fetchImpl.mockResolvedValueOnce(httpError(status, 'overloaded'));
+    await expect(adapter.createCardTransaction(input)).rejects.toBeInstanceOf(PaymentGatewayUnavailableError);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it('never repeats a card creation on malformed JSON or malformed success payload', async () => {
+    const { adapter, fetchImpl, sleep } = setup();
+    fetchImpl.mockResolvedValueOnce(new Response('{invalid-json', { status: 200 }))
+      .mockResolvedValueOnce(json({ ...transaction, status: 'UNKNOWN' }));
+    await expect(adapter.createCardTransaction(input)).rejects.toBeInstanceOf(PaymentGatewayUnavailableError);
+    await expect(adapter.createCardTransaction(input)).rejects.toBeInstanceOf(PaymentGatewayUnavailableError);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(sleep).not.toHaveBeenCalled();
   });
 
   it.each([new DOMException('aborted', 'AbortError'), new DOMException('timed out', 'TimeoutError'), new TypeError('network')])(
@@ -219,11 +235,16 @@ describe('HttpPaymentGatewayAdapter', () => {
       jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {}),
       jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {}),
     ];
-    fetchImpl.mockResolvedValueOnce(httpError(503, sensitive)).mockRejectedValueOnce(new TypeError(sensitive));
-    const error = await adapter.createCardTransaction({ ...input, reference: cardToken }).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(GatewayTimeoutError);
+    fetchImpl.mockResolvedValueOnce(httpError(503, sensitive));
+    const httpErr = await adapter.createCardTransaction({ ...input, reference: cardToken }).catch((caught: unknown) => caught);
+    expect(httpErr).toBeInstanceOf(PaymentGatewayUnavailableError);
+    fetchImpl.mockRejectedValueOnce(new TypeError(sensitive));
+    const timeoutErr = await adapter.createCardTransaction({ ...input, reference: cardToken }).catch((caught: unknown) => caught);
+    expect(timeoutErr).toBeInstanceOf(GatewayTimeoutError);
     expect(logs.flatMap((logger) => logger.mock.calls)).not.toHaveLength(0);
-    const diagnostics = JSON.stringify({ error, message: String(error), logs: logs.map((logger) => logger.mock.calls) });
+    const diagnostics = JSON.stringify({
+      httpErr, timeoutErr, logs: logs.map((logger) => logger.mock.calls),
+    });
     for (const secret of [privateKey, cardToken, 'Authorization']) expect(diagnostics).not.toContain(secret);
   });
 });

@@ -25,6 +25,7 @@ function setup(secret: string | null = fixtureSecret) {
   const repo = {
     createPending: jest.fn<ReturnType<TransactionRepositoryPort['createPending']>, Parameters<TransactionRepositoryPort['createPending']>>(),
     attachGatewayTransactionId: jest.fn(),
+    recordPendingReason: jest.fn(),
     findByIdWithDetails: jest.fn(),
     settleApprovedAtomically: jest.fn(),
     markTerminalNonApproved: jest.fn(),
@@ -37,6 +38,12 @@ function setup(secret: string | null = fixtureSecret) {
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   });
   repo.attachGatewayTransactionId.mockImplementation(async (_, gatewayTransactionId: string) => current = { ...current, gatewayTransactionId });
+  repo.recordPendingReason.mockImplementation(async (_, statusMessage: string) => {
+    if (current.status === 'PENDING' && current.gatewayTransactionId === null) {
+      current = { ...current, statusMessage };
+    }
+    return current;
+  });
   repo.findByIdWithDetails.mockImplementation(async () => current);
   repo.settleApprovedAtomically.mockImplementation(async () => ({ outcome: 'SETTLED', transaction: { ...current, status: 'APPROVED', delivery: { ...current.delivery, status: 'CONFIRMED' } } }));
   repo.markTerminalNonApproved.mockImplementation(async ({ status, statusMessage }) => ({ ...current, status, statusMessage, delivery: { ...current.delivery, status: 'CANCELLED' } }));
@@ -113,12 +120,41 @@ describe('ProcessCheckoutUseCase', () => {
     expect(await useCase.execute(input)).toMatchObject({ ok: true, value: { transactionId, status: 'PENDING' } });
   });
 
-  it('persists a timeout error and never repeats the ambiguous create', async () => {
-    const { useCase, gateway } = setup();
+  it('keeps the checkout pending with GATEWAY_TIMEOUT and never repeats an ambiguous create timeout', async () => {
+    const { useCase, gateway, repo } = setup();
     gateway.createCardTransaction.mockRejectedValue(new GatewayTimeoutError());
-    expect(await useCase.execute(input)).toMatchObject({ ok: true, value: { status: 'ERROR', statusMessage: 'GATEWAY_TIMEOUT', delivery: { status: 'CANCELLED' } } });
+    expect(await useCase.execute(input)).toMatchObject({
+      ok: true,
+      value: { transactionId, status: 'PENDING', statusMessage: 'GATEWAY_TIMEOUT', gatewayTransactionId: null, delivery: { status: 'PENDING' } },
+    });
     expect(gateway.createCardTransaction).toHaveBeenCalledTimes(1);
     expect(gateway.getTransactionStatus).not.toHaveBeenCalled();
+    expect(repo.recordPendingReason).toHaveBeenCalledWith(transactionId, 'GATEWAY_TIMEOUT');
+    expect(repo.markTerminalNonApproved).not.toHaveBeenCalled();
+  });
+
+  it('keeps the checkout pending with a safe reason on unproven gateway create failures and preserves concurrent winners', async () => {
+    const { useCase, gateway, repo } = setup();
+    gateway.createCardTransaction.mockRejectedValueOnce(new PaymentGatewayUnavailableError('raw upstream body'));
+    const first = await useCase.execute(input);
+    expect(first).toMatchObject({
+      ok: true,
+      value: { transactionId, status: 'PENDING', statusMessage: 'PAYMENT_CONFIRMATION_PENDING', gatewayTransactionId: null, delivery: { status: 'PENDING' } },
+    });
+    expect(repo.markTerminalNonApproved).not.toHaveBeenCalled();
+
+    repo.recordPendingReason.mockResolvedValueOnce({
+      ...(first.ok ? first.value : ({} as CheckoutResultDto)),
+      status: 'APPROVED',
+      gatewayTransactionId: 'webhook-winner-1',
+      statusMessage: null,
+      delivery: { ...(first.ok ? first.value.delivery : ({} as CheckoutResultDto['delivery'])), status: 'CONFIRMED' },
+    });
+    gateway.createCardTransaction.mockRejectedValueOnce(new GatewayTimeoutError());
+    expect(await useCase.execute(input)).toMatchObject({
+      ok: true,
+      value: { status: 'APPROVED', gatewayTransactionId: 'webhook-winner-1', delivery: { status: 'CONFIRMED' } },
+    });
   });
 
   it('does not expose raw gateway failure details', async () => {
@@ -138,12 +174,16 @@ describe('ProcessCheckoutUseCase', () => {
   });
 
   it.each([{ amountInCents: 1 }, { reference: 'unrelated' }, { currency: 'USD' }])(
-    'refuses to attach or settle a mismatched create response (%p)', async (mismatch) => {
+    'keeps a mismatched create response pending and unbound instead of settling (%p)', async (mismatch) => {
       const { useCase, gateway, gatewayResult, repo } = setup();
       gateway.createCardTransaction.mockImplementation(async () => ({ ...gatewayResult('APPROVED'), ...mismatch }));
-      expect(await useCase.execute(input)).toMatchObject({ ok: false, error: { code: 'PAYMENT_GATEWAY_UNAVAILABLE' } });
+      expect(await useCase.execute(input)).toMatchObject({
+        ok: true,
+        value: { transactionId, status: 'PENDING', statusMessage: 'PAYMENT_CONFIRMATION_PENDING', gatewayTransactionId: null, delivery: { status: 'PENDING' } },
+      });
       expect(repo.attachGatewayTransactionId).not.toHaveBeenCalled();
       expect(repo.settleApprovedAtomically).not.toHaveBeenCalled();
+      expect(repo.recordPendingReason).toHaveBeenCalledWith(transactionId, 'PAYMENT_CONFIRMATION_PENDING');
     },
   );
 
