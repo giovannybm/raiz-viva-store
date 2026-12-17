@@ -1,8 +1,6 @@
-import { useState } from 'react';
 import { Link } from 'react-router';
 import { AlertTriangle, ArrowLeft, ShoppingBag, X } from 'lucide-react';
 import { CartItemRow } from '@/components/cart/CartItemRow';
-import { CheckoutPlaceholderDialog } from '@/components/cart/CheckoutPlaceholderDialog';
 import { FreeShippingBanner } from '@/components/cart/FreeShippingBanner';
 import { OrderSummaryCard } from '@/components/cart/OrderSummaryCard';
 import { Button } from '@/components/ui/button';
@@ -16,6 +14,7 @@ import {
   selectHydratedCartItems,
 } from '@/store/slices/cart.slice';
 import { selectCatalogStatus } from '@/store/slices/catalog.slice';
+import { openCheckout } from '@/store/slices/checkout.slice';
 
 function CartItemsSkeleton() {
   return (
@@ -48,8 +47,6 @@ export function CartPage() {
   const cartCount = useAppSelector(selectCartCount);
   const adjustmentNotices = useAppSelector(selectCartAdjustmentNotices);
   const catalogStatus = useAppSelector(selectCatalogStatus);
-
-  const [checkoutDialogOpen, setCheckoutDialogOpen] = useState(false);
 
   const isHydrating =
     (catalogStatus === 'loading' || catalogStatus === 'idle') &&
@@ -159,14 +156,9 @@ export function CartPage() {
         <OrderSummaryCard
           pricing={pricing}
           itemCount={hydratedItems.reduce((sum, item) => sum + item.quantity, 0)}
-          onCheckoutClick={() => setCheckoutDialogOpen(true)}
+          onCheckoutClick={() => dispatch(openCheckout())}
         />
       </div>
-
-      <CheckoutPlaceholderDialog
-        open={checkoutDialogOpen}
-        onOpenChange={setCheckoutDialogOpen}
-      />
     </section>
   );
 }

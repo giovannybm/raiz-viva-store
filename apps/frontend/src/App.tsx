@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Navigate, Route, Routes } from 'react-router';
 import { toast } from 'sonner';
+import { CheckoutModal } from '@/components/checkout/CheckoutModal';
 import { AppShell } from '@/components/layout/AppShell';
 import { CartPage } from '@/pages/CartPage';
 import { CatalogPage } from '@/pages/CatalogPage';
@@ -38,6 +39,7 @@ export function App() {
         <Route path="/cart" element={<CartPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <CheckoutModal />
     </AppShell>
   );
 }
