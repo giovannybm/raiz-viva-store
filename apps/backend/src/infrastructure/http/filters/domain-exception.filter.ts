@@ -10,6 +10,7 @@ import type { ApiErrorEnvelope } from '@raiz-viva/shared';
 import { DomainError } from '../../../domain/errors/domain.error';
 
 interface HttpRequestLike {
+  originalUrl?: string;
   url?: string;
 }
 
@@ -29,7 +30,7 @@ export class DomainExceptionFilter implements ExceptionFilter {
     const request = ctx.getRequest<HttpRequestLike>();
 
     const timestamp = new Date().toISOString();
-    const path = request?.url ?? '';
+    const path = request?.originalUrl ?? request?.url ?? '';
 
     if (exception instanceof DomainError) {
       const envelope: ApiErrorEnvelope = {

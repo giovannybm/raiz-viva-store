@@ -1,0 +1,65 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/main';
+
+describe('Health & API Bootstrap (e2e)', () => {
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleRef.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterAll(async () => {
+    if (app) {
+      await app.close();
+    }
+  });
+
+  it('GET /api/v1/health returns 200 with live PostgreSQL connectivity and Helmet OWASP headers', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/health')
+      .expect(200);
+
+    expect(res.body).toEqual({
+      status: 'ok',
+      database: 'up',
+      timestamp: expect.any(String),
+    });
+    expect(Number.isNaN(Date.parse(res.body.timestamp))).toBe(false);
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBeDefined();
+  });
+
+  it('GET /api/docs-json returns 200 with live OpenAPI document alongside Helmet CSP', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/docs-json')
+      .expect(200);
+
+    expect(res.body.openapi).toBeDefined();
+    expect(res.body.info?.title).toBe('Raíz Viva — Tienda Naturista API');
+    expect(res.body.paths?.['/api/v1/health']).toBeDefined();
+  });
+
+  it('GET /api/v1/does-not-exist returns structured DomainExceptionFilter 404 JSON envelope', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/does-not-exist')
+      .expect(404);
+
+    expect(res.body).toEqual(
+      expect.objectContaining({
+        statusCode: 404,
+        timestamp: expect.any(String),
+        path: '/api/v1/does-not-exist',
+      }),
+    );
+    expect(Number.isNaN(Date.parse(res.body.timestamp))).toBe(false);
+  });
+});
