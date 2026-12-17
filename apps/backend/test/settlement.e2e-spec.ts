@@ -2,16 +2,28 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { BASE_FEE_CENTS, calculateOrderTotalCents, calculateShippingCents } from '@raiz-viva/shared';
+import {
+  BASE_FEE_CENTS, calculateOrderTotalCents, calculateShippingCents, checkoutResultSchema,
+  type CreateCheckoutRequestDto,
+} from '@raiz-viva/shared';
 import { parse } from 'dotenv';
 import { Pool } from 'pg';
+import request from 'supertest';
 import { SettleTransactionUseCase } from '../src/application/checkout/settle-transaction.use-case';
+import { PAYMENT_GATEWAY_PORT, type CreateGatewayCardTransactionInput, type PaymentGatewayPort } from '../src/domain/ports/payment-gateway.port';
 import { TRANSACTION_REPOSITORY_PORT } from '../src/domain/ports/transaction.repository.port';
 import { PrismaClient, type Prisma } from '../src/generated/prisma/client';
 import { PrismaService } from '../src/infrastructure/persistence/prisma.service';
 import { PrismaTransactionRepository } from '../src/infrastructure/persistence/repositories/prisma-transaction.repository';
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
 
 // Count all sessions blocked by this test's row lock, including indirect waiters.
 async function waitForContenders(gate: Prisma.TransactionClient, expected: number) {
@@ -169,6 +181,134 @@ describe('Inventory settlement with PostgreSQL', () => {
       await Promise.allSettled(pending);
     }
   }
+
+  it('settles two paid HTTP checkouts for the last unit as one approval and one compensation conflict', async () => {
+    const product = await createProduct(1);
+    const buyers = Array.from({ length: 2 }, () => ({
+      email: `checkout-${randomUUID()}@example.test`,
+      key: randomUUID(),
+      gatewayId: randomUUID(),
+    }));
+    const arrivals = new Map<string, CreateGatewayCardTransactionInput>();
+    const bothAtGateway = deferred<void>();
+    const releaseApproval = deferred<boolean>();
+    const gateway = {
+      getAcceptanceTokens: jest.fn(async () => { throw new Error('Unexpected acceptance lookup'); }),
+      getTransactionStatus: jest.fn(async () => { throw new Error('Unexpected payment polling'); }),
+      createCardTransaction: jest.fn(async (input: CreateGatewayCardTransactionInput) => {
+        const buyer = buyers.find(({ email }) => email === input.customerEmail);
+        if (!buyer || arrivals.has(buyer.email)) throw new Error('Unexpected or duplicate payment');
+        arrivals.set(buyer.email, input);
+        if (arrivals.size === buyers.length) bothAtGateway.resolve();
+        if (!await releaseApproval.promise) throw new Error('Payment barrier cancelled');
+        return {
+          gatewayTransactionId: buyer.gatewayId,
+          reference: input.reference,
+          amountInCents: input.amountInCents,
+          currency: input.currency,
+          status: 'APPROVED' as const,
+        };
+      }),
+    } satisfies PaymentGatewayPort;
+    const { AppModule } = await import('../src/app.module');
+    const { configureApp } = await import('../src/main');
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ PAYMENT_INTEGRITY_SECRET: 'fixture-integrity' }))
+      .overrideProvider(PrismaService).useValue(db)
+      .overrideProvider(PAYMENT_GATEWAY_PORT).useValue(gateway)
+      .compile();
+    const app = module.createNestApplication();
+    const arrivalTimeout = new AbortController();
+    const requests: Promise<request.Response>[] = [];
+
+    try {
+      configureApp(app);
+      await app.listen(0, '127.0.0.1');
+      for (const { email, key } of buyers) {
+        const payload: CreateCheckoutRequestDto = {
+          items: [{ productId: product.id, quantity: 1 }],
+          customer: { fullName: 'Test buyer', email, phone: '3001234567' },
+          delivery: { address: 'Calle 100', city: 'Bogotá', department: 'Bogotá' },
+          cardToken: 'fixture-card', installments: 1,
+          acceptanceToken: 'fixture-terms', acceptPersonalAuth: 'fixture-privacy',
+        };
+        requests.push(request(app.getHttpServer()).post('/api/v1/checkout')
+          .set('Idempotency-Key', key).send(payload).then((response) => response));
+      }
+
+      await Promise.race([
+        bothAtGateway.promise,
+        Promise.race(requests).then(({ status }) => {
+          throw new Error(`Checkout returned HTTP ${status} before both buyers reached payment`);
+        }),
+        delay(5_000, undefined, { signal: arrivalTimeout.signal }).then(() => {
+          throw new Error(`Expected two buyers at payment; observed ${arrivals.size}`);
+        }),
+      ]);
+      arrivalTimeout.abort();
+
+      const pending = await db.transaction.findMany({
+        where: { items: { some: { productId: product.id } } },
+        include: { customer: true, delivery: true },
+      });
+      expect(pending).toHaveLength(2);
+      for (const order of pending) {
+        expect(order.reference).toBe(arrivals.get(order.customer.email)?.reference);
+        expect(order).toMatchObject({ status: 'PENDING', gatewayTransactionId: null, delivery: { status: 'PENDING' } });
+      }
+      expect(await stock(product.id)).toBe(1);
+
+      // Release both approvals under the same stock-row lock. Commit only after
+      // PostgreSQL confirms that both real HTTP handlers are waiting to settle.
+      await db.$transaction(async (gate) => {
+        await gate.$queryRaw`SELECT id FROM products WHERE id = ${product.id}::uuid FOR NO KEY UPDATE`;
+        releaseApproval.resolve(true);
+        await waitForContenders(gate, 2);
+      }, { timeout: 8_000 });
+
+      const responses = await Promise.all(requests);
+      expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
+      expect(gateway.createCardTransaction).toHaveBeenCalledTimes(2);
+      expect(gateway.getTransactionStatus).not.toHaveBeenCalled();
+      for (const [index, response] of responses.entries()) {
+        const { email, gatewayId } = buyers[index]!;
+        const order = pending.find(({ customer }) => customer.email === email)!;
+        const stored = await persisted(order.id);
+        expect(stored.gatewayTransactionId).toBe(gatewayId);
+        if (response.status === 201) {
+          expect(checkoutResultSchema.parse(response.body)).toMatchObject({
+            transactionId: order.id, gatewayTransactionId: gatewayId,
+            status: 'APPROVED', delivery: { status: 'CONFIRMED' },
+          });
+          expect(stored).toMatchObject({ status: 'APPROVED', delivery: { status: 'CONFIRMED' }, reconciliationCase: null });
+        } else {
+          expect(response.body).toMatchObject({
+            code: 'INSUFFICIENT_STOCK',
+            details: { transactionId: order.id, productId: product.id, compensationStatus: 'COMPENSATION_PENDING' },
+          });
+          expect(stored).toMatchObject({
+            status: 'ERROR', delivery: { status: 'CANCELLED' },
+            reconciliationCase: {
+              transactionId: order.id, exhaustedProductId: product.id,
+              reason: 'PAID_STOCK_EXHAUSTED', status: 'COMPENSATION_PENDING',
+            },
+          });
+          expect(stored.statusMessage).toContain('COMPENSATION_PENDING');
+        }
+      }
+      expect(await db.paymentReconciliationCase.count({ where: { exhaustedProductId: product.id } })).toBe(1);
+      expect(await stock(product.id)).toBe(0);
+    } finally {
+      arrivalTimeout.abort();
+      releaseApproval.resolve(false);
+      // Drain both writers before closing HTTP or dropping the suite's schema.
+      try {
+        await Promise.allSettled(requests);
+      } finally {
+        await app.close();
+      }
+    }
+  }, 20_000);
 
   it('approves only one of two bound orders contending for the last unit and creates a single reconciliation case for the loser', async () => {
     const product = await createProduct(1);
