@@ -4,8 +4,10 @@ export const PAYMENT_GATEWAY_PORT = Symbol('PAYMENT_GATEWAY_PORT');
 
 export interface PaymentGatewayStatusResult {
   readonly gatewayTransactionId: string;
+  readonly reference: string;
+  readonly amountInCents: number;
+  readonly currency: string;
   readonly status: TransactionStatus;
-  readonly statusMessage?: string;
 }
 
 export interface CreateGatewayShippingAddressInput {

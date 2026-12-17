@@ -82,7 +82,7 @@ export const createCheckoutRequestSchema = z.object({
   customer: customerInputSchema,
   delivery: deliveryInputSchema,
   cardToken: z.string().trim().min(1).max(255),
-  installments: z.number().int().min(1).max(36),
+  installments: z.number().int().min(1).max(12),
   acceptanceToken: z.string().trim().min(1),
   acceptPersonalAuth: z.string().trim().min(1),
 });

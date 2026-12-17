@@ -1,0 +1,126 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  BASE_FEE_CENTS, CURRENCY, calculateOrderTotalCents, calculateShippingCents,
+  type CheckoutResultDto, type CreateCheckoutRequestDto,
+} from '@raiz-viva/shared';
+import { err, ok, type Result } from '../../domain/common/result';
+import {
+  DatabaseUnavailableError, DomainError, GatewayTimeoutError, InsufficientStockError,
+  PaymentFailedError, PaymentGatewayUnavailableError, ProductNotFoundError,
+} from '../../domain/errors/domain.error';
+import { PAYMENT_GATEWAY_PORT, type PaymentGatewayPort, type PaymentGatewayStatusResult } from '../../domain/ports/payment-gateway.port';
+import { PRODUCT_REPOSITORY_PORT, type ProductRepositoryPort } from '../../domain/ports/product.repository.port';
+import { TRANSACTION_REPOSITORY_PORT, type TransactionRepositoryPort } from '../../domain/ports/transaction.repository.port';
+import { computeIntegritySignature } from '../../infrastructure/payment/payment-signature.util';
+import { defaultBackoffClock, pollWithExponentialBackoff, type BackoffClock } from '../common/exponential-backoff';
+import { matchesPayment } from './payment-binding';
+import { SettleTransactionUseCase } from './settle-transaction.use-case';
+
+const POSTGRES_INT_MAX = 2_147_483_647;
+
+@Injectable()
+export class ProcessCheckoutUseCase {
+  constructor(
+    @Inject(PRODUCT_REPOSITORY_PORT) private readonly products: ProductRepositoryPort,
+    @Inject(TRANSACTION_REPOSITORY_PORT) private readonly transactions: TransactionRepositoryPort,
+    @Inject(PAYMENT_GATEWAY_PORT) private readonly gateway: PaymentGatewayPort,
+    private readonly settle: SettleTransactionUseCase,
+    private readonly config: ConfigService,
+    @Optional() private readonly clock: BackoffClock = defaultBackoffClock,
+  ) {}
+
+  async execute(input: CreateCheckoutRequestDto): Promise<Result<CheckoutResultDto, DomainError>> {
+    const integritySecret = this.config.get<string>('PAYMENT_INTEGRITY_SECRET')?.trim();
+    if (!integritySecret) {
+      return err(new PaymentGatewayUnavailableError('Payment gateway integrity secret is not configured'));
+    }
+
+    try {
+      const quantities = new Map<string, number>();
+      for (const { productId, quantity } of input.items) {
+        const id = productId.toLowerCase();
+        quantities.set(id, (quantities.get(id) ?? 0) + quantity);
+      }
+      const products = new Map((await this.products.findManyByIds([...quantities.keys()]))
+        .map((product) => [product.id, product]));
+      const items = [];
+      let subtotalCents = 0;
+      for (const [productId, quantity] of quantities) {
+        const product = products.get(productId);
+        if (!product) return err(new ProductNotFoundError(undefined, { productId }));
+        if (quantity > product.stock) return err(new InsufficientStockError(undefined, { productId }));
+        subtotalCents += product.priceCents * quantity;
+        items.push({ productId, quantity, unitPriceCents: product.priceCents });
+      }
+
+      const totalAmountCents = calculateOrderTotalCents(subtotalCents);
+      if (!Number.isSafeInteger(totalAmountCents) || totalAmountCents <= 0 || totalAmountCents > POSTGRES_INT_MAX) {
+        return err(new DomainError('VALIDATION_ERROR', 400, 'Order total is outside the supported range'));
+      }
+      const reference = `RV-TX-${randomUUID()}`;
+      const { customer, delivery } = input;
+      const pending = await this.transactions.createPending({
+        reference, currency: CURRENCY, subtotalCents, baseFeeCents: BASE_FEE_CENTS,
+        shippingFeeCents: calculateShippingCents(subtotalCents), totalAmountCents, customer, delivery, items,
+      });
+      const { transactionId } = pending;
+
+      let created: PaymentGatewayStatusResult;
+      try {
+        created = await this.gateway.createCardTransaction({
+          reference, amountInCents: totalAmountCents, currency: CURRENCY,
+          customerEmail: customer.email, customerFullName: customer.fullName, customerPhone: customer.phone,
+          shippingAddress: {
+            addressLine1: delivery.address, city: delivery.city, department: delivery.department,
+            country: 'CO', phoneNumber: customer.phone, postalCode: delivery.postalCode,
+          },
+          cardToken: input.cardToken, installments: input.installments,
+          acceptanceToken: input.acceptanceToken, acceptPersonalAuth: input.acceptPersonalAuth,
+          integritySignature: computeIntegritySignature({ reference, amountInCents: totalAmountCents, currency: CURRENCY, integritySecret }),
+        });
+      } catch (error) {
+        const statusMessage = error instanceof GatewayTimeoutError ? 'GATEWAY_TIMEOUT'
+          : error instanceof PaymentFailedError ? 'PAYMENT_FAILED' : 'PAYMENT_GATEWAY_UNAVAILABLE';
+        const settled = await this.settle.execute({ transactionId, status: 'ERROR', statusMessage });
+        return !settled.ok || statusMessage !== 'PAYMENT_GATEWAY_UNAVAILABLE' || settled.value.status !== 'ERROR'
+          ? settled : err(new PaymentGatewayUnavailableError());
+      }
+
+      if (!matchesPayment(pending, created)) return err(new PaymentGatewayUnavailableError());
+      const gatewayId = created.gatewayTransactionId;
+      const attached = await this.transactions.attachGatewayTransactionId(transactionId, gatewayId);
+      if (attached.status !== 'PENDING') return ok(attached);
+
+      let outcome = created;
+      if (created.status === 'PENDING') {
+        try {
+          const polled = await pollWithExponentialBackoff(async () => {
+            const result = await this.gateway.getTransactionStatus(gatewayId);
+            // Stop polling and reject explicitly if a successful read is for a different payment.
+            return { result, matches: matchesPayment(attached, result, gatewayId) };
+          }, {
+            maxAttempts: this.config.get<number>('PAYMENT_POLL_MAX_ATTEMPTS') ?? 6,
+            baseDelayMs: this.config.get<number>('PAYMENT_POLL_BASE_DELAY_MS') ?? 500,
+            maxDelayMs: this.config.get<number>('PAYMENT_POLL_MAX_DELAY_MS') ?? 8000,
+            isTerminal: ({ result, matches }) => !matches || result.status !== 'PENDING',
+            clock: this.clock,
+          });
+          if (!polled.value.matches) return err(new PaymentGatewayUnavailableError());
+          outcome = polled.value.result;
+        } catch (error) {
+          if (!(error instanceof PaymentGatewayUnavailableError)) return err(new PaymentGatewayUnavailableError());
+          // The read's transport retries are already exhausted. Keep the order recoverable.
+        }
+      }
+
+      return await this.settle.execute({
+        transactionId, status: outcome.status,
+        statusMessage: outcome.status === 'APPROVED' || outcome.status === 'PENDING' ? null : outcome.status,
+      });
+    } catch (error) {
+      return err(error instanceof DomainError ? error : new DatabaseUnavailableError());
+    }
+  }
+}

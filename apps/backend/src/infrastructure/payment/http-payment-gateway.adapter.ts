@@ -138,14 +138,17 @@ export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
 
   private mapTransaction(response: GatewayTransactionResponse): PaymentGatewayStatusResult {
     const data = response?.data;
-    if (!isNonEmptyString(data?.id) || !statuses.has(data.status) ||
-        (data.status_message != null && typeof data.status_message !== 'string')) {
+    if (!isNonEmptyString(data?.id) || !isNonEmptyString(data.reference) ||
+        !isNonEmptyString(data.currency) || !Number.isSafeInteger(data.amount_in_cents) ||
+        data.amount_in_cents <= 0 || !statuses.has(data.status)) {
       throw new PaymentGatewayUnavailableError();
     }
     return {
       gatewayTransactionId: data.id,
+      reference: data.reference,
+      currency: data.currency,
+      amountInCents: data.amount_in_cents,
       status: data.status,
-      ...(data.status_message == null ? {} : { statusMessage: data.status_message }),
     };
   }
 

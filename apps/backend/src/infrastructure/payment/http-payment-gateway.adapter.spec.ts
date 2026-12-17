@@ -33,7 +33,11 @@ const merchant = {
   presigned_acceptance: { acceptance_token: 'terms', permalink: 'https://example.test/terms.pdf' },
   presigned_personal_data_auth: { acceptance_token: 'privacy', permalink: 'https://example.test/privacy.pdf' },
 };
-const transaction = { id: 'tx/123', status: 'PENDING', status_message: null };
+const transaction = {
+  id: 'tx/123', reference: input.reference, amount_in_cents: input.amountInCents, currency: input.currency,
+  status: 'PENDING',
+};
+const binding = { gatewayTransactionId: transaction.id, reference: input.reference, amountInCents: input.amountInCents, currency: input.currency };
 const json = (data: unknown) => Response.json({ data });
 const httpError = (status: number, detail?: string) => new Response(detail, { status });
 
@@ -98,7 +102,7 @@ describe('HttpPaymentGatewayAdapter', () => {
       else fetchImpl.mockRejectedValueOnce(failure);
       fetchImpl.mockResolvedValueOnce(json({ ...transaction, status: 'DECLINED', status_message: 'Declined' }));
       await expect(adapter.getTransactionStatus(transaction.id)).resolves.toEqual({
-        gatewayTransactionId: transaction.id, status: 'DECLINED', statusMessage: 'Declined',
+        ...binding, status: 'DECLINED',
       });
       expect(fetchImpl).toHaveBeenCalledTimes(2);
       expect(sleep.mock.calls).toEqual([[125]]);
@@ -122,7 +126,7 @@ describe('HttpPaymentGatewayAdapter', () => {
     fetchImpl.mockResolvedValueOnce(httpError(429)).mockResolvedValueOnce(httpError(503))
       .mockResolvedValueOnce(json(transaction));
     await expect(adapter.createCardTransaction(input)).resolves.toEqual({
-      gatewayTransactionId: transaction.id, status: 'PENDING',
+      ...binding, status: 'PENDING',
     });
     expect(sleep.mock.calls).toEqual([[125], [250]]);
     expect(fetchImpl).toHaveBeenCalledTimes(3);

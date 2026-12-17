@@ -35,7 +35,9 @@ export interface GatewayTransactionPayload {
 export interface GatewayTransactionResponse {
   data: {
     id: string;
+    reference: string;
+    amount_in_cents: number;
+    currency: string;
     status: TransactionStatus;
-    status_message?: string | null;
   };
 }
