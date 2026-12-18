@@ -2,6 +2,18 @@
 
 Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural products store (*tienda naturista*), built with **React 19 + Vite + Redux Toolkit + shadcn/ui**, **NestJS + Prisma 7 + PostgreSQL 17**, and a **Clean / Hexagonal Architecture** with Railway Oriented Programming (`Result<T, E>`).
 
+## Live Demo
+
+| Service | Public link |
+|---|---|
+| **Storefront** | [raizviva.giobadillo.dev](https://raizviva.giobadillo.dev/) |
+| **API documentation** | [Swagger UI](https://raizviva.giobadillo.dev/api/docs/) · [OpenAPI JSON / Postman import](https://raizviva.giobadillo.dev/api/docs-json) · [API health](https://raizviva.giobadillo.dev/api/v1/health) |
+| **Observability** | [Grafana overview](https://grafana.giobadillo.dev/d/raiz-viva-overview) · [All four dashboards](#grafana-dashboards) |
+| **GitOps** | [Argo CD](https://argocd.giobadillo.dev/) · [GitHub Actions](https://github.com/giovannybm/raiz-viva-store/actions) |
+| **Design** | [Google Stitch project](https://stitch.google.com/projects/8401151321567228243) |
+
+Grafana and Argo CD are available in **guest read-only mode**. Start with the [application architecture](#application-architecture), [deployment architecture](#infrastructure-and-gitops), or [telemetry architecture](#observability-architecture).
+
 ## Monorepo Architecture
 
 ```text
@@ -14,9 +26,10 @@ Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural p
 ├── docs/
 │   └── database-erd.md # Complete relational data dictionary & Mermaid ERD
 ├── infra/
-│   ├── k8s/            # Kustomize manifests (PostgreSQL 17, NestJS API, React SPA, Traefik OWASP headers)
-│   ├── argocd/         # Argo CD GitOps Application & Ingress
-│   └── terraform/      # Cloudflare Zero Trust Tunnel & DNS as Code
+│   ├── k8s/            # Kustomize: app, ingress, Grafana dashboards, Prometheus and alerts
+│   ├── argocd/         # Argo CD Application & Ingress
+│   ├── observability/  # Local Prometheus scrape configuration
+│   └── terraform/      # Cloudflare tunnel configuration and DNS records
 ├── .github/workflows/  # CI (tests >=80%, Trivy, Terraform validate) & GitOps ARM64 CD
 └── docker-compose.yml  # Local PostgreSQL 17 Alpine database with pg_isready healthcheck
 ```
@@ -117,75 +130,68 @@ flowchart LR
     UI -- "2. /api/v1/* (HTTPS + Idempotency-Key)" --> Ctrl
     Adapters -- "3. SHA-256 signed charge\n& exponential backoff polling" --> Gateway
     Gateway -. "4. Signed webhook\n/api/v1/payments/events" .-> Ctrl
-    Adapters --> PG
+    Adapters -- "5. Commit payment result and stock atomically" --> PG
 ```
 
-## Infrastructure, GitOps CI/CD & Observability Architecture
+The browser sends card numbers and CVC directly to the sandbox gateway for tokenization. NestJS receives the token, calculates the totals on the server, and uses the idempotency key to make a retried checkout safe. The [database ERD](#database-model-erd) and [payment reconciliation notes](./docs/payment-reconciliation.md) document persistence and recovery.
+
+## Infrastructure and GitOps
 
 ```mermaid
-flowchart TD
-    Dev["Developer Push / PR"] --> GH["GitHub Public Repo\ngiovannybm/raiz-viva-store"]
+flowchart LR
+    Browser["Shopper / reviewer"] --> Edge["Cloudflare HTTPS"]
+    Repo["GitHub main"] --> CI["GitHub Actions CI"]
+    Repo --> CD["GitHub Actions CD"]
+    CD -->|"Publish ARM64 images"| Registry["GHCR"]
+    CD -->|"Commit image tags"| Repo
 
-    subgraph Actions["GitHub Actions (CI / CD)"]
-        CI["CI Workflow\nBuild + Tests (>=80%)\nHexagonal & Hygiene Checks\nTerraform Validate + Trivy"]
-        CD["Deploy Workflow (ubuntu-24.04-arm)\nBuild ARM64 Images -> GHCR\nBump infra/k8s/kustomization.yaml"]
+    subgraph OCI["OCI ARM64 · k3s"]
+        Tunnel["cloudflared · outbound connector"]
+        Ingress["Traefik"]
+        Argo["Argo CD"]
+        Store["Nginx / React SPA"]
+        API["NestJS API + Prisma migrations"]
+        DB[("PostgreSQL 17 · PVC")]
+        Grafana["Grafana"]
+        Runtime["k3s / containerd"]
+        Tunnel --> Ingress
+        Ingress -->|"/"| Store
+        Ingress -->|"/api"| API
+        Ingress --> Grafana
+        Ingress --> Argo
+        API --> DB
+        Argo -->|"Reconcile manifests"| Runtime
+        Runtime --> Store
+        Runtime --> API
     end
 
-    GH --> CI
-    GH --> CD
-    CD --> GHCR["GitHub Container Registry\n(linux/arm64)"]
-    CD -- "GitOps tag commit [skip ci]" --> GH
-
-    User["Shopper / Evaluator Browser"] --> CF["Cloudflare Edge + Zero Trust Tunnel\n(Managed via infra/terraform/)\nTLS 1.3 + DNS + 0 Open OCI Ports"]
-
-    subgraph OCI["Oracle Cloud Compute (ARM64 — 11 GiB RAM) — k3s"]
-        Tunnel["cloudflared daemon\n(outbound-only tunnel)"]
-        Traefik["Traefik Ingress\n+ OWASP Security Headers Middleware"]
-        Argo["Argo CD (GitOps Pull)\nargocd.giobadillo.dev (Guest Read-Only)"]
-
-        subgraph AppNS["Namespace: raiz-viva"]
-            FE["Frontend Pod\n(nginx-unprivileged ARM64)\nraizviva.giobadillo.dev"]
-            BE["Backend Pod\n(NestJS + Prisma initContainer)\n/api/v1 & /api/docs"]
-            DB[("PostgreSQL 17 StatefulSet\n5Gi local-path PVC")]
-            Loki["Grafana Loki\n(JSON Logs)"]
-            Pyro["Grafana Pyroscope\n(Wall-Time / Heap Flamegraphs)"]
-            Prom["Prometheus\n(Internal scrape + alert rules)"]
-            State["kube-state-metrics\n(Pod readiness and restarts)"]
-            Alloy["Grafana Alloy\n(/collect Faro RUM)"]
-            Grafana["Grafana 11.6\ngrafana.giobadillo.dev (Guest Viewer)"]
-        end
-    end
-
-    CF --> Tunnel --> Traefik
-    Traefik --> FE
-    Traefik --> BE
-    Traefik --> Argo
-    Traefik --> Grafana
-    Traefik -- "/collect" --> Alloy
-    Argo -- "Watches infra/k8s/" --> GH
-    Argo -- "Pulls images" --> GHCR
-    BE --> DB
-    BE -- "LOKI_PUSH_URL" --> Loki
-    BE -- "PYROSCOPE_SERVER_ADDRESS" --> Pyro
-    Alloy --> Loki
-    Grafana --> Loki
-    Grafana --> Pyro
-    Grafana --> Prom
-    Prom -- "internal :9464/metrics" --> BE
-    Prom -- "TLS and nodes/metrics RBAC" --> Kubelet["k3s kubelet\n(Node, pod and PVC metrics)"]
-    Prom --> State
+    Edge -->|"Traffic over tunnel"| Tunnel
+    Argo -->|"Watch main: infra/k8s"| Repo
+    Runtime -->|"Pull tagged images"| Registry
 ```
 
-## Live Deployment & Cloud Infrastructure (IaC)
+- **CI:** build, tests and coverage, naming checks, Trivy, Terraform validation, and Prometheus alert tests in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml).
+- **CD:** [the deploy workflow](./.github/workflows/deploy.yml) publishes ARM64 images to GHCR and commits their tags. Argo CD pulls the desired state from Git; Actions does not deploy over SSH. [Kustomize manifests](./infra/k8s) define what runs on k3s.
+- **Edge:** [Terraform](./infra/terraform) defines Cloudflare DNS and tunnel routing for the existing OCI host. Public HTTPS goes through Cloudflare; PostgreSQL and the metrics listeners have no public ingress.
 
-Deployed on **Oracle Cloud Infrastructure (OCI ARM64)** running **k3s + Traefik + Argo CD (GitOps)** behind **Cloudflare Zero Trust Tunnel** (zero public ports exposed, TLS 1.3 + OWASP security headers):
+## Observability Architecture
 
-- **Storefront (Frontend SPA):** [https://raizviva.giobadillo.dev](https://raizviva.giobadillo.dev)
-- **Public Swagger / OpenAPI Docs:** [https://raizviva.giobadillo.dev/api/docs/](https://raizviva.giobadillo.dev/api/docs/) (OpenAPI JSON for Postman: [https://raizviva.giobadillo.dev/api/docs-json](https://raizviva.giobadillo.dev/api/docs-json))
-- **API Health Check:** [https://raizviva.giobadillo.dev/api/v1/health](https://raizviva.giobadillo.dev/api/v1/health)
-- **Grafana Observability (Guest Read-Only, no login required):** [https://grafana.giobadillo.dev/d/raiz-viva-overview](https://grafana.giobadillo.dev/d/raiz-viva-overview)
-- **Argo CD GitOps UI (Guest Read-Only, no login required):** [https://argocd.giobadillo.dev](https://argocd.giobadillo.dev)
-- **UI/UX Design System & Screens (Google Stitch — Public Read-Only):** [https://stitch.google.com/projects/8401151321567228243](https://stitch.google.com/projects/8401151321567228243)
+```mermaid
+flowchart LR
+    Browser["React / Faro"] -->|"Same-origin /collect"| Alloy["Grafana Alloy"]
+    Alloy --> Loki[("Loki")]
+    Backend["NestJS"] -->|"Structured HTTP and checkout logs"| Loki
+    Backend -->|"Wall-time and retained heap"| Pyro[("Pyroscope")]
+    Prom["Prometheus"] -->|"Scrape internal :9464/metrics"| Backend
+    Prom -->|"Scrape over TLS"| Kubelet["kubelet: node, pods and PVC"]
+    Prom -->|"Scrape pod state"| State["kube-state-metrics"]
+    Prom --> Rules["Availability, 5xx rate and disk alerts"]
+    Grafana["Grafana · guest viewer"] --> Loki
+    Grafana --> Pyro
+    Grafana --> Prom
+```
+
+Prometheus provides HTTP rates and latency distributions; Loki gives request and checkout context; Faro captures browser experience; Pyroscope shows which call stacks account for wall time and retained heap. See the [Grafana dashboards](#grafana-dashboards) to explore each signal separately.
 
 ## Grafana Dashboards
 
@@ -196,9 +202,22 @@ Deployed on **Oracle Cloud Infrastructure (OCI ARM64)** running **k3s + Traefik 
 | [Frontend · Funnel & RUM](https://grafana.giobadillo.dev/d/raiz-viva-frontend-funnel) | Distinct Faro sessions per stage, checkout outcomes, browser exceptions and p75 Web Vitals (LCP, INP, CLS). Stages are counted independently, not as ordered conversions. |
 | [Infrastructure & Alerts](https://grafana.giobadillo.dev/d/raiz-viva-infrastructure) | Node and pod CPU/memory, pod readiness and restarts, PostgreSQL disk headroom, scrape health and firing alerts. |
 
-Both k3s and `pnpm obs:up` provision the same [dashboard JSON files](./infra/k8s/grafana/dashboards). For local telemetry, start the stack and set `LOKI_PUSH_URL=http://localhost:3100/loki/api/v1/push` and `PYROSCOPE_SERVER_ADDRESS=http://localhost:4040` for the backend and `VITE_FARO_COLLECTOR_URL=/collect` for the frontend. Both the Vite dev server and the production storefront route `/collect` to Alloy on the same origin. Grafana opens at [http://localhost:3001](http://localhost:3001). Traffic and interactions are needed to populate the panels. To test HTTP metrics with Docker Desktop, also start the backend with `METRICS_PORT=9464` and `METRICS_HOST=0.0.0.0` on a trusted network; Compose Prometheus scrapes `host.docker.internal:9464`. Kubernetes-only charts remain empty in Compose. The app's public HTTP listener does not serve `/metrics`.
+### Alert rules
 
-Prometheus evaluates [three versioned alerts](./infra/k8s/prometheus/alerts.yaml): an unreachable backend scrape for 2 minutes, more than 5% HTTP 5xx with at least 20 requests per 5-minute window, and less than 15% free space on the filesystem backing the PostgreSQL volume. CI tests firing and low-traffic behavior with `promtool`. Grafana shows rule state; delivery to email or chat is not configured.
+| Signal | When it fires |
+|---|---|
+| Backend scrape unreachable | Prometheus cannot reach the backend metrics endpoint for 2 minutes. |
+| Elevated HTTP 5xx | More than 5% 5xx responses with at least 20 requests per 5-minute window, sustained for 5 minutes. |
+| PostgreSQL disk low | Less than 15% available on the filesystem backing the PostgreSQL PVC for 10 minutes. |
+
+[Rules](./infra/k8s/prometheus/alerts.yaml) are evaluated by Prometheus and tested in CI with `promtool`. Grafana shows their state; email and chat notifications are not configured.
+
+### Run observability locally
+
+1. Run `pnpm obs:up` and open [local Grafana](http://localhost:3001). Compose and k3s use the same [dashboard definitions](./infra/k8s/grafana/dashboards).
+2. Set `LOKI_PUSH_URL=http://localhost:3100/loki/api/v1/push` and `PYROSCOPE_SERVER_ADDRESS=http://localhost:4040` in the backend environment. Set `VITE_FARO_COLLECTOR_URL=/collect` in the frontend environment so Vite forwards telemetry to Alloy.
+3. To collect backend HTTP metrics, start the backend with `METRICS_PORT=9464` and `METRICS_HOST=0.0.0.0` on a trusted development network. Local Prometheus scrapes `host.docker.internal:9464`; the app's public HTTP listener does not serve `/metrics`.
+4. Browse the catalog and add a product to the cart to generate sample data. Kubernetes-only panels are empty in Compose. Stop the stack with `pnpm obs:down`.
 
 ## Local Endpoints
 
@@ -226,27 +245,27 @@ After starting, migrating, and seeding the local PostgreSQL 17 database as shown
 
 ### Backend — Jest 30, Supertest, PostgreSQL 17
 
-**Test Suites: 23 passed, 23 total** (including five PostgreSQL E2E suites using Supertest) · **Tests: 232 passed, 232 total**
+**24 suites · 235 tests passed** ([CI report](https://github.com/giovannybm/raiz-viva-store/actions/runs/50225423146))
 
-| Metric | Measured | Covered / Total |
-|--------|---------:|----------------:|
-| Statements | 95.06% | 1001/1053 |
-| Branches | 86.11% | 589/684 |
-| Functions | 92.59% | 175/189 |
-| Lines | 95.96% | 927/966 |
+| Metric | Measured |
+|--------|---------:|
+| Statements | 95.07% |
+| Branches | 86.03% |
+| Functions | 92.34% |
+| Lines | 95.95% |
 
 Coverage excludes test files, generated Prisma code (`src/generated/**`), bootstrap (`src/main.ts`), NestJS module wiring (`*.module.ts`), and type-only files (`*.types.ts`).
 
 ### Frontend — Vitest 5, React Testing Library, V8
 
-**Test Files: 12 passed (12)** · **Tests: 84 passed (84)**
+**12 suites · 85 tests passed**
 
-| Metric | Measured | Covered / Total |
-|--------|---------:|----------------:|
-| Statements | 88.06% | 1107/1257 |
-| Branches | 85.50% | 867/1014 |
-| Functions | 86.12% | 267/310 |
-| Lines | 88.35% | 1077/1219 |
+| Metric | Measured |
+|--------|---------:|
+| Statements | 88.30% |
+| Branches | 85.65% |
+| Functions | 86.30% |
+| Lines | 88.49% |
 
 Coverage excludes spec files and test helpers (`src/test/**`), bootstrap (`src/main.tsx`), Vite declarations (`src/vite-env.d.ts`), and copy-owned Radix wrappers (`src/components/ui/**`).
 
