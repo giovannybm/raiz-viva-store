@@ -12,6 +12,7 @@ import {
 import { toast } from 'sonner';
 import type { ProductDto } from '@raiz-viva/shared';
 import { fetchProductByIdOrSlug } from '@/api/products.api';
+import { trackProductEvent } from '@/lib/observability';
 import { ProductCard } from '@/components/catalog/ProductCard';
 import { StockBadge } from '@/components/catalog/StockBadge';
 import {
@@ -156,10 +157,12 @@ export function ProductDetailPage() {
     }
   }, [catalogStatus, dispatch]);
 
+  const viewedProductId = product?.id;
   useEffect(() => {
     setQuantity(1);
     setActiveImage(null);
-  }, [product?.id]);
+    if (viewedProductId) trackProductEvent('product_viewed', { productId: viewedProductId });
+  }, [viewedProductId]);
 
   const relatedProducts = useMemo(() => {
     if (!product) {

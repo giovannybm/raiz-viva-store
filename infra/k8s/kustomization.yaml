@@ -12,6 +12,14 @@ resources:
   - ingress.yaml
   - observability.yaml
 
+configMapGenerator:
+  - name: grafana-dashboards
+    files:
+      - grafana/dashboards/raiz-viva-overview.json
+      - grafana/dashboards/raiz-viva-backend-logs.json
+      - grafana/dashboards/raiz-viva-backend-performance.json
+      - grafana/dashboards/raiz-viva-frontend-funnel.json
+
 images:
   - name: ghcr.io/giovannybm/raiz-viva-store-backend
     newTag: sha-04a082c

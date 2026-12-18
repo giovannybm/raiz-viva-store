@@ -86,7 +86,7 @@ Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural p
 | **Testing & Quality** | Jest 30 + Supertest (PostgreSQL 17 E2E + concurrency race tests), Vitest 5 + React Testing Library + V8 coverage (`>= 80%` enforced) |
 | **Cloud & IaC** | Oracle Cloud Infrastructure (OCI ARM64), k3s, Traefik (OWASP security headers), Argo CD (GitOps), Terraform (`cloudflare` provider), Docker multi-stage ARM64 |
 | **CI/CD & Security** | GitHub Actions (`ubuntu-24.04-arm` native builds, GHCR, Trivy image scan, Terraform validate, automated `D-17` hygiene), Cloudflare Zero Trust Tunnel (0 public ports) |
-| **Observability** | Grafana 11.6, Grafana Loki (structured PCI-safe JSON logs), Grafana Alloy + Faro Web SDK (RUM, Web Vitals, product funnel analytics, React `ErrorBoundary`), Grafana Pyroscope (continuous CPU/heap profiling) |
+| **Observability** | Grafana 11.6, Grafana Loki (structured PCI-safe JSON logs), Grafana Alloy + Faro Web SDK (RUM, Web Vitals, product funnel analytics, React `ErrorBoundary`), Grafana Pyroscope (continuous wall-time and heap profiling) |
 
 ## Application Architecture
 
@@ -177,9 +177,19 @@ Deployed on **Oracle Cloud Infrastructure (OCI ARM64)** running **k3s + Traefik 
 - **Storefront (Frontend SPA):** [https://raizviva.giobadillo.dev](https://raizviva.giobadillo.dev)
 - **Public Swagger / OpenAPI Docs:** [https://raizviva.giobadillo.dev/api/docs/](https://raizviva.giobadillo.dev/api/docs/) (OpenAPI JSON for Postman: [https://raizviva.giobadillo.dev/api/docs-json](https://raizviva.giobadillo.dev/api/docs-json))
 - **API Health Check:** [https://raizviva.giobadillo.dev/api/v1/health](https://raizviva.giobadillo.dev/api/v1/health)
-- **Grafana Observability (Guest Read-Only, no login required):** [https://grafana.giobadillo.dev/d/raiz-viva-overview](https://grafana.giobadillo.dev/d/raiz-viva-overview) (Loki transactional logs, Faro RUM & product analytics, Pyroscope CPU flamegraphs)
+- **Grafana Observability (Guest Read-Only, no login required):** [https://grafana.giobadillo.dev/d/raiz-viva-overview](https://grafana.giobadillo.dev/d/raiz-viva-overview)
 - **Argo CD GitOps UI (Guest Read-Only, no login required):** [https://argocd.giobadillo.dev](https://argocd.giobadillo.dev)
 - **UI/UX Design System & Screens (Google Stitch — Public Read-Only):** [https://stitch.google.com/projects/8401151321567228243](https://stitch.google.com/projects/8401151321567228243)
+
+## Grafana Dashboards
+
+| Dashboard | What it shows |
+|---|---|
+| [Backend · Logs & Errors](https://grafana.giobadillo.dev/d/raiz-viva-backend-logs) | HTTP 4xx/5xx and 409 counts, payment states recorded by the API, and summarized recent request logs. |
+| [Backend · Performance](https://grafana.giobadillo.dev/d/raiz-viva-backend-performance) | Request throughput, p50/p95/p99 latency and 5xx rate derived from Loki; wall-time and retained-heap flamegraphs from Pyroscope. Wall time is not CPU time. |
+| [Frontend · Funnel & RUM](https://grafana.giobadillo.dev/d/raiz-viva-frontend-funnel) | Distinct Faro sessions per stage, checkout outcomes, browser exceptions and p75 Web Vitals (LCP, INP, CLS). Stages are counted independently, not as ordered conversions. |
+
+Both k3s and `pnpm obs:up` provision the same [dashboard JSON files](./infra/k8s/grafana/dashboards). For local telemetry, start the stack and set `LOKI_PUSH_URL=http://localhost:3100/loki/api/v1/push` and `PYROSCOPE_SERVER_ADDRESS=http://localhost:4040` for the backend and `VITE_FARO_COLLECTOR_URL=http://localhost:12347/collect` for the frontend. Grafana opens at [http://localhost:3001](http://localhost:3001). Traffic and interactions are needed to populate the panels.
 
 ## Local Endpoints
 

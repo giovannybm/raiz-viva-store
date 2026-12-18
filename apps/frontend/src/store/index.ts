@@ -25,12 +25,16 @@ import {
   updateQuantity,
   type CartState,
 } from './slices/cart.slice';
-import { catalogReducer, fetchCatalog } from './slices/catalog.slice';
+import {
+  catalogReducer, fetchCatalog, resetFilters, setCategoryFilter, setCertificationFilter,
+} from './slices/catalog.slice';
 import {
   buildInitialCheckoutState,
   checkoutReducer,
   clearCheckout,
+  openCheckout,
   rotateIdempotencyKey,
+  setLastCheckoutResult,
   setActiveTransactionId,
   setCheckoutStep,
   setInstallments,
@@ -120,9 +124,33 @@ export function createAppStore(
   });
 
   listenerMiddleware.startListening({
+    matcher: isAnyOf(setCategoryFilter, setCertificationFilter, resetFilters),
+    effect: () => trackProductEvent('catalog_filtered'),
+  });
+
+  listenerMiddleware.startListening({
+    actionCreator: openCheckout,
+    effect: () => trackProductEvent('checkout_opened'),
+  });
+
+  listenerMiddleware.startListening({
     actionCreator: setCheckoutStep,
-    effect: (action) => {
-      trackProductEvent('checkout_step_completed', { step: action.payload });
+    effect: (action, listenerApi) => {
+      const previousStep = (listenerApi.getOriginalState() as { checkout: CheckoutState }).checkout.step;
+      if (action.payload > previousStep) {
+        trackProductEvent('checkout_step_completed', { step: previousStep });
+      }
+    },
+  });
+
+  listenerMiddleware.startListening({
+    actionCreator: setLastCheckoutResult,
+    effect: (action, listenerApi) => {
+      const previous = (listenerApi.getOriginalState() as { checkout: CheckoutState }).checkout.lastResult;
+      const result = action.payload;
+      if (result && (previous?.transactionId !== result.transactionId || previous.status !== result.status)) {
+        trackProductEvent('checkout_outcome', { status: result.status });
+      }
     },
   });
 

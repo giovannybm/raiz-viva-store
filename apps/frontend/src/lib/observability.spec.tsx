@@ -2,6 +2,9 @@ import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Faro } from '@grafana/faro-web-sdk';
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary';
+import { createAppStore } from '@/store';
+import { resetFilters } from '@/store/slices/catalog.slice';
+import { openCheckout, setCheckoutStep } from '@/store/slices/checkout.slice';
 import {
   captureFrontendError,
   initFrontendObservability,
@@ -39,6 +42,28 @@ describe('Frontend Observability (Grafana Faro & ErrorBoundary)', () => {
     expect(initializer).not.toHaveBeenCalled();
     expect(() => trackProductEvent('product_viewed', { slug: 'matcha' })).not.toThrow();
     expect(() => captureFrontendError(new Error('boom'))).not.toThrow();
+  });
+
+  it('tracks checkout progress only on forward transitions, with no draft data', () => {
+    const pushEvent = vi.fn();
+    initFrontendObservability('https://example.com/collect', 'test', () => (
+      { api: { pushEvent } } as unknown as Faro
+    ));
+    const store = createAppStore([], null);
+
+    store.dispatch(resetFilters());
+    store.dispatch(openCheckout());
+    store.dispatch(setCheckoutStep(2));
+    store.dispatch(setCheckoutStep(3));
+    store.dispatch(setCheckoutStep(3));
+    store.dispatch(setCheckoutStep(2));
+
+    expect(pushEvent.mock.calls).toEqual([
+      ['catalog_filtered', {}],
+      ['checkout_opened', {}],
+      ['checkout_step_completed', { step: '1' }],
+      ['checkout_step_completed', { step: '2' }],
+    ]);
   });
 
   it('initializes Faro and forwards sanitized product events and React ErrorBoundary crashes', () => {

@@ -1,0 +1,62 @@
+{
+  "uid": "raiz-viva-overview",
+  "title": "Raíz Viva · Inicio",
+  "description": "Índice de observabilidad. Usa los enlaces para abrir cada vista.",
+  "tags": [
+    "raiz-viva",
+    "overview"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 2,
+  "editable": false,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Backend · Logs y errores",
+      "url": "/d/raiz-viva-backend-logs",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "Backend · Rendimiento",
+      "url": "/d/raiz-viva-backend-performance",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "Frontend · Embudo y RUM",
+      "url": "/d/raiz-viva-frontend-funnel",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "title": "Elige una vista",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 9
+      },
+      "description": "",
+      "options": {
+        "mode": "markdown",
+        "content": "### Observabilidad de Raíz Viva\n\n- **[Backend · Logs y errores](/d/raiz-viva-backend-logs):** códigos HTTP, errores y resultados transaccionales.\n- **[Backend · Rendimiento](/d/raiz-viva-backend-performance):** latencia, solicitudes por segundo y perfiles de tiempo de pared y heap.\n- **[Frontend · Embudo y RUM](/d/raiz-viva-frontend-funnel):** sesiones por etapa, resultados de checkout, errores del navegador y Web Vitals.\n\nLos paneles vacíos pueden indicar ausencia de tráfico o muestras en el periodo seleccionado."
+      },
+      "id": 1
+    }
+  ]
+}

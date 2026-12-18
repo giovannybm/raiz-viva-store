@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/card';
 import { StockBadge } from '@/components/catalog/StockBadge';
 import { ProductQuickViewDrawer } from '@/components/catalog/ProductQuickViewDrawer';
 import { formatCOP } from '@/lib/format-currency';
+import { trackProductEvent } from '@/lib/observability';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
   addToCart,
@@ -121,7 +122,10 @@ export function ProductCard({ product }: ProductCardProps) {
               <ProductQuickViewDrawer
                 product={product}
                 open={quickViewOpen}
-                onOpenChange={setQuickViewOpen}
+                onOpenChange={(open) => {
+                  setQuickViewOpen(open);
+                  if (open) trackProductEvent('quick_view_opened', { productId: product.id });
+                }}
                 trigger={(
                   <Button type="button" variant="outline" className="min-h-11 w-full whitespace-normal px-2 sm:px-4">
                     <Eye className="size-4 shrink-0" aria-hidden="true" />

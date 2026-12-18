@@ -1,0 +1,379 @@
+{
+  "uid": "raiz-viva-backend-performance",
+  "title": "Raíz Viva · Backend · Rendimiento",
+  "description": "Métricas HTTP derivadas de logs de aplicación y perfiles Pyroscope.",
+  "tags": [
+    "raiz-viva",
+    "backend-performance"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 2,
+  "editable": false,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Inicio",
+      "url": "/d/raiz-viva-overview",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "Backend · Logs y errores",
+      "url": "/d/raiz-viva-backend-logs",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "Frontend · Embudo y RUM",
+      "url": "/d/raiz-viva-frontend-funnel",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "title": "Latencia p50",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "quantile_over_time(0.5, {service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | unwrap durationMs | __error__=\"\" [$__range]) by ()",
+          "legendFormat": "",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "id": 1
+    },
+    {
+      "title": "Latencia p95",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "quantile_over_time(0.95, {service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | unwrap durationMs | __error__=\"\" [$__range]) by ()",
+          "legendFormat": "",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "id": 2
+    },
+    {
+      "title": "Latencia p99",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "quantile_over_time(0.99, {service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | unwrap durationMs | __error__=\"\" [$__range]) by ()",
+          "legendFormat": "",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "id": 3
+    },
+    {
+      "title": "Tasa de errores 5xx",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Fracción de solicitudes registradas con 5xx; sin valor cuando no hay tráfico.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "(sum(count_over_time({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | statusCode >= 500 [$__range])) or vector(0)) / ((sum(count_over_time({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" [$__range])) or vector(0)) > 0)",
+          "legendFormat": "",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "id": 4
+    },
+    {
+      "title": "Latencia HTTP · p50 / p95 / p99",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Percentiles sobre las solicitudes registradas. Con pocas muestras, los percentiles tienden a coincidir.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "quantile_over_time(0.5, {service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | unwrap durationMs | __error__=\"\" [$__interval]) by ()",
+          "legendFormat": "p50",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        },
+        {
+          "expr": "quantile_over_time(0.95, {service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | unwrap durationMs | __error__=\"\" [$__interval]) by ()",
+          "legendFormat": "p95",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        },
+        {
+          "expr": "quantile_over_time(0.99, {service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | unwrap durationMs | __error__=\"\" [$__interval]) by ()",
+          "legendFormat": "p99",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "C",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 5
+    },
+    {
+      "title": "Tráfico HTTP",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "sum(rate({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" [$__interval]))",
+          "legendFormat": "Total",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        },
+        {
+          "expr": "sum(rate({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | statusCode >= 500 [$__interval]))",
+          "legendFormat": "5xx",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 6
+    },
+    {
+      "title": "Perfil de tiempo de pared",
+      "type": "flamegraph",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 12
+      },
+      "description": "Muestreo de tiempo transcurrido en stacks de Node.js. No equivale a tiempo de CPU.",
+      "datasource": {
+        "type": "grafana-pyroscope-datasource",
+        "uid": "pyroscope"
+      },
+      "targets": [
+        {
+          "profileTypeId": "wall:wall:nanoseconds:wall:nanoseconds",
+          "labelSelector": "{service_name=\"raiz-viva-backend\"}",
+          "queryType": "profile",
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-pyroscope-datasource",
+            "uid": "pyroscope"
+          }
+        }
+      ],
+      "id": 7
+    },
+    {
+      "title": "Perfil de heap retenido",
+      "type": "flamegraph",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 12
+      },
+      "description": "Bytes en uso atribuidos a stacks muestreados. No equivale a RSS del contenedor.",
+      "datasource": {
+        "type": "grafana-pyroscope-datasource",
+        "uid": "pyroscope"
+      },
+      "targets": [
+        {
+          "profileTypeId": "memory:inuse_space:bytes:inuse_space:bytes",
+          "labelSelector": "{service_name=\"raiz-viva-backend\"}",
+          "queryType": "profile",
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-pyroscope-datasource",
+            "uid": "pyroscope"
+          }
+        }
+      ],
+      "id": 8
+    }
+  ]
+}

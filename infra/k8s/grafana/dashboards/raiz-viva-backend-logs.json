@@ -1,0 +1,373 @@
+{
+  "uid": "raiz-viva-backend-logs",
+  "title": "Raíz Viva · Backend · Logs y errores",
+  "description": "Solicitudes HTTP, errores y resultados registrados de checkout en Loki.",
+  "tags": [
+    "raiz-viva",
+    "backend-logs"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 2,
+  "editable": false,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Inicio",
+      "url": "/d/raiz-viva-overview",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "Backend · Rendimiento",
+      "url": "/d/raiz-viva-backend-performance",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "Frontend · Embudo y RUM",
+      "url": "/d/raiz-viva-frontend-funnel",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "title": "Solicitudes registradas",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Excluye los healthchecks exitosos y el tráfico que no atraviesa el interceptor.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "(sum(count_over_time({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" [$__range])) or vector(0))",
+          "legendFormat": "",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "id": 1
+    },
+    {
+      "title": "Errores 4xx",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "(sum(count_over_time({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | statusCode >= 400 | statusCode < 500 [$__range])) or vector(0))",
+          "legendFormat": "",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "id": 2
+    },
+    {
+      "title": "Errores 5xx",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "(sum(count_over_time({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | statusCode >= 500 [$__range])) or vector(0))",
+          "legendFormat": "",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "id": 3
+    },
+    {
+      "title": "Conflictos 409",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "(sum(count_over_time({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | statusCode = 409 [$__range])) or vector(0))",
+          "legendFormat": "",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "id": 4
+    },
+    {
+      "title": "Errores HTTP por intervalo",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "sum(count_over_time({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | statusCode >= 400 | statusCode < 500 [$__interval]))",
+          "legendFormat": "4xx",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        },
+        {
+          "expr": "sum(count_over_time({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | statusCode >= 500 [$__interval]))",
+          "legendFormat": "5xx",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 5
+    },
+    {
+      "title": "Estados de pago observados",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Respuestas registradas; no son transacciones únicas.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "sum by (paymentStatus) (count_over_time({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | paymentStatus != \"\" [$__interval]))",
+          "legendFormat": "{{paymentStatus}}",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 6
+    },
+    {
+      "title": "Errores HTTP recientes",
+      "type": "logs",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 24,
+        "h": 10
+      },
+      "description": "Vista resumida: no muestra mensajes libres ni identificadores.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "{service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | statusCode >= 400 | line_format \"{{.method}} {{.statusCode}} · {{.event}} · {{.durationMs}} ms{{if .errorCode}} · {{.errorCode}}{{end}}\"",
+          "legendFormat": "",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "wrapLogMessage": true,
+        "enableLogDetails": false,
+        "sortOrder": "Descending"
+      },
+      "id": 7
+    },
+    {
+      "title": "Actividad HTTP reciente",
+      "type": "logs",
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 10
+      },
+      "description": "Vista resumida de Loki.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "{service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | line_format \"{{.method}} {{.statusCode}} · {{.event}} · {{.durationMs}} ms{{if .errorCode}} · {{.errorCode}}{{end}}\"",
+          "legendFormat": "",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "wrapLogMessage": true,
+        "enableLogDetails": false,
+        "sortOrder": "Descending"
+      },
+      "id": 8
+    }
+  ]
+}

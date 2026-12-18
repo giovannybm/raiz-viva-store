@@ -1,0 +1,364 @@
+{
+  "uid": "raiz-viva-frontend-funnel",
+  "title": "Raíz Viva · Frontend · Embudo y RUM",
+  "description": "Embudo por etapa y experiencia real de navegación (Grafana Faro → Alloy → Loki).",
+  "tags": [
+    "raiz-viva",
+    "frontend-funnel"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 2,
+  "editable": false,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Inicio",
+      "url": "/d/raiz-viva-overview",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "Backend · Logs y errores",
+      "url": "/d/raiz-viva-backend-logs",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "Backend · Rendimiento",
+      "url": "/d/raiz-viva-backend-performance",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "title": "Embudo · sesiones distintas por etapa",
+      "type": "bargauge",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 14,
+        "h": 9
+      },
+      "description": "Cada barra cuenta sesiones Faro distintas de forma independiente. No mide secuencia, conversión ni abandono; carrito persistido y entradas directas pueden saltarse etapas.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "count(sum by (session_id) (count_over_time({kind=\"event\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" | session_id != \"\" | event_name=~\"product_viewed|quick_view_opened\" [$__range]))) or vector(0)",
+          "legendFormat": "Exploró producto",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        },
+        {
+          "expr": "count(sum by (session_id) (count_over_time({kind=\"event\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" | session_id != \"\" | event_name=\"cart_item_added\" [$__range]))) or vector(0)",
+          "legendFormat": "Agregó al carrito",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        },
+        {
+          "expr": "count(sum by (session_id) (count_over_time({kind=\"event\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" | session_id != \"\" | event_name=\"checkout_opened\" [$__range]))) or vector(0)",
+          "legendFormat": "Abrió checkout",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "C",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        },
+        {
+          "expr": "count(sum by (session_id) (count_over_time({kind=\"event\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" | session_id != \"\" | event_name=\"checkout_step_completed\" | event_data_step=\"1\" [$__range]))) or vector(0)",
+          "legendFormat": "Completó método de pago",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "D",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        },
+        {
+          "expr": "count(sum by (session_id) (count_over_time({kind=\"event\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" | session_id != \"\" | event_name=\"checkout_step_completed\" | event_data_step=\"2\" [$__range]))) or vector(0)",
+          "legendFormat": "Completó entrega",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "E",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        },
+        {
+          "expr": "count(sum by (session_id) (count_over_time({kind=\"event\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" | session_id != \"\" | event_name=\"checkout_outcome\" | event_data_status=\"APPROVED\" [$__range]))) or vector(0)",
+          "legendFormat": "Pago aprobado",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "F",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true
+      },
+      "id": 1
+    },
+    {
+      "title": "Resultados de checkout",
+      "type": "piechart",
+      "gridPos": {
+        "x": 14,
+        "y": 0,
+        "w": 10,
+        "h": 9
+      },
+      "description": "Eventos de resultado; una transacción pendiente puede emitir otro estado posteriormente.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "sum by (event_data_status) (count_over_time({kind=\"event\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" | event_name=\"checkout_outcome\" | event_data_status != \"\" [$__range]))",
+          "legendFormat": "{{event_data_status}}",
+          "queryType": "instant",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        }
+      },
+      "id": 2
+    },
+    {
+      "title": "Actividad de producto",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 16,
+        "h": 8
+      },
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "sum by (event_name) (count_over_time({kind=\"event\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" | event_name=~\"product_viewed|quick_view_opened|catalog_filtered|cart_item_.*|cart_quantity_updated|checkout_.*\" [$__interval]))",
+          "legendFormat": "{{event_name}}",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 3
+    },
+    {
+      "title": "Errores del navegador",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 16,
+        "y": 9,
+        "w": 8,
+        "h": 8
+      },
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "sum(count_over_time({kind=\"exception\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" [$__interval]))",
+          "legendFormat": "Excepciones",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 4
+    },
+    {
+      "title": "Web Vitals p75 · LCP e INP",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 16,
+        "h": 8
+      },
+      "description": "INP requiere interacción; puede no aparecer en sesiones pasivas.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "quantile_over_time(0.75, {kind=\"measurement\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" | type=\"web-vitals\" | value_lcp != \"\" | unwrap value_lcp | __error__=\"\" [$__interval]) by ()",
+          "legendFormat": "LCP",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        },
+        {
+          "expr": "quantile_over_time(0.75, {kind=\"measurement\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" | type=\"web-vitals\" | value_inp != \"\" | unwrap value_inp | __error__=\"\" [$__interval]) by ()",
+          "legendFormat": "INP",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 5
+    },
+    {
+      "title": "Web Vitals p75 · CLS",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 16,
+        "y": 17,
+        "w": 8,
+        "h": 8
+      },
+      "description": "CLS es adimensional.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "expr": "quantile_over_time(0.75, {kind=\"measurement\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" | type=\"web-vitals\" | value_cls != \"\" | unwrap value_cls | __error__=\"\" [$__interval]) by ()",
+          "legendFormat": "CLS",
+          "queryType": "range",
+          "editorMode": "code",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 6
+    }
+  ]
+}
