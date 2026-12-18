@@ -165,10 +165,10 @@ AI tooling is not required to run the project. Internal plans, prompts, MCP cred
 ```mermaid
 flowchart LR
     Browser["Shopper / reviewer"] --> Edge["Cloudflare HTTPS"]
-    Repo["GitHub main"] --> CI["GitHub Actions CI"]
-    Repo --> CD["GitHub Actions CD"]
-    CD -->|"Publish ARM64 images"| Registry["GHCR"]
-    CD -->|"Commit image tags"| Repo
+    Repo["GitHub main (protected)"] --> CI["GitHub Actions CI\n(changed-component gate + Trivy)"]
+    CI -->|"Only on CI success"| CD["GitHub Actions CD"]
+    CD -->|"Publish ARM64 digests"| Registry["GHCR"]
+    CD -->|"Open Promotion PR"| Repo
 
     subgraph OCI["OCI ARM64 · k3s"]
         Tunnel["cloudflared · outbound connector"]
@@ -195,8 +195,9 @@ flowchart LR
     Runtime -->|"Pull tagged images"| Registry
 ```
 
-- **CI:** build, tests and coverage, naming checks, Trivy, Terraform validation, and Prometheus alert tests in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml).
-- **CD:** [the deploy workflow](./.github/workflows/deploy.yml) publishes ARM64 images to GHCR and commits their tags. Argo CD pulls the desired state from Git; Actions does not deploy over SSH. [Kustomize manifests](./infra/k8s) define what runs on k3s.
+- **CI:** component-aware build, tests and coverage (`>=80%`), naming hygiene, hardened Trivy scan (`exit-code: 1` on fixable `CRITICAL`), Terraform validation, and Prometheus alert tests in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml).
+- **CD & Promotion PRs:** [the deploy workflow](./.github/workflows/deploy.yml) runs only after `CI` succeeds on `main` (`workflow_run`), rebuilds only changed components, publishes immutable ARM64 `@sha256` digests to GHCR, and opens a GitOps promotion PR against protected `main`. Merging the PR triggers Argo CD sync and binding verification ([`scripts/verify-deployment.sh`](./scripts/verify-deployment.sh)).
+- **Rollback & Recovery:** declarative GitOps revert, emergency `revisionHistoryLimit: 3` rollback, and PostgreSQL backup restore procedures are documented in [the rollback runbook](./docs/runbooks/rollback.md).
 - **Edge:** [Terraform](./infra/terraform) defines Cloudflare DNS and tunnel routing for the existing OCI host. Public HTTPS goes through Cloudflare; PostgreSQL and the metrics listeners have no public ingress.
 
 ## Observability Architecture

@@ -22,8 +22,11 @@ RUN DATABASE_URL="postgresql://placeholder:placeholder@localhost:5432/placeholde
 RUN pnpm --filter @raiz-viva/backend build
 
 FROM base AS runner
+ARG APP_VERSION=dev
 ENV NODE_ENV=production
 ENV PORT=3000
+ENV APP_VERSION=$APP_VERSION
+LABEL org.opencontainers.image.revision="$APP_VERSION"
 
 COPY --from=builder --chown=node:node /app/package.json /app/pnpm-workspace.yaml /app/pnpm-lock.yaml ./
 COPY --from=builder --chown=node:node /app/node_modules ./node_modules

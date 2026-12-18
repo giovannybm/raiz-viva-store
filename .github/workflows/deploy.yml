@@ -1,21 +1,31 @@
-name: Deploy (GitOps ARM64 -> GHCR -> Argo CD)
+name: Deploy (GitOps ARM64 -> GHCR -> Promotion PR -> Verify)
 
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
-    paths-ignore:
-      - "infra/k8s/kustomization.yaml"
-      - "docs/**"
-      - "**.md"
   workflow_dispatch:
+    inputs:
+      force_backend:
+        description: "Force rebuild and promote backend image"
+        type: boolean
+        default: false
+      force_frontend:
+        description: "Force rebuild and promote frontend image"
+        type: boolean
+        default: false
+      verify_only:
+        description: "Skip image builds and run deployment verification only"
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-main
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 env:
   REGISTRY: ghcr.io
@@ -23,17 +33,91 @@ env:
   FRONTEND_IMAGE: ghcr.io/giovannybm/raiz-viva-store-frontend
 
 jobs:
-  build-push-and-gitops:
-    name: Build ARM64 Images & Update GitOps Manifests
-    runs-on: ubuntu-24.04-arm
+  detect-changes:
+    name: Detect Deployable Component Changes
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      target_sha: ${{ steps.meta.outputs.target_sha }}
+      short_sha: ${{ steps.meta.outputs.short_sha }}
+      backend: ${{ steps.meta.outputs.backend }}
+      frontend: ${{ steps.meta.outputs.frontend }}
+      k8s_changed: ${{ steps.meta.outputs.k8s_changed }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout verified commit
+        uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
 
-      - name: Compute immutable image tag
+      - name: Compute deployable changes
         id: meta
-        run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          TARGET_SHA="$(git rev-parse HEAD)"
+          SHORT_SHA="${TARGET_SHA:0:7}"
+
+          if [ "${{ inputs.verify_only }}" = "true" ]; then
+            BACKEND=false
+            FRONTEND=false
+            K8S_CHANGED=true
+          else
+            if git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
+              CHANGED=$(git diff --name-only HEAD^1 HEAD)
+            elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              CHANGED=$(git diff --name-only HEAD~1 HEAD)
+            else
+              CHANGED="apps/backend/ apps/frontend/ infra/k8s/"
+            fi
+
+            echo "Changed files for $SHORT_SHA:"
+            echo "$CHANGED"
+
+            has_match() {
+              echo "$CHANGED" | grep -Eq "$1"
+            }
+
+            SHARED_RE='^(packages/shared/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.base\.json$)'
+            BACKEND=false
+            FRONTEND=false
+            K8S_CHANGED=false
+
+            if has_match "$SHARED_RE" || has_match '^apps/backend/'; then BACKEND=true; fi
+            if has_match "$SHARED_RE" || has_match '^apps/frontend/'; then FRONTEND=true; fi
+            if has_match '^infra/k8s/'; then K8S_CHANGED=true; fi
+
+            if [ "${{ inputs.force_backend }}" = "true" ]; then BACKEND=true; fi
+            if [ "${{ inputs.force_frontend }}" = "true" ]; then FRONTEND=true; fi
+          fi
+
+          echo "target_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "backend=$BACKEND" >> "$GITHUB_OUTPUT"
+          echo "frontend=$FRONTEND" >> "$GITHUB_OUTPUT"
+          echo "k8s_changed=$K8S_CHANGED" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Deployment Plan (\`${SHORT_SHA}\`)"
+            echo "- Build & promote backend: \`$BACKEND\`"
+            echo "- Build & promote frontend: \`$FRONTEND\`"
+            echo "- Run live verification & smoke tests: \`$K8S_CHANGED\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build-and-promote:
+    name: Build ARM64 Digests & Open GitOps Promotion PR
+    needs: [detect-changes]
+    if: ${{ needs.detect-changes.outputs.backend == 'true' || needs.detect-changes.outputs.frontend == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: write
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect-changes.outputs.target_sha }}
+          fetch-depth: 0
 
       - uses: docker/setup-buildx-action@v3
 
@@ -44,30 +128,33 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build & push backend (ARM64)
+      - name: Build & push backend by immutable digest (ARM64)
+        id: build_backend
+        if: needs.detect-changes.outputs.backend == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
           file: apps/backend/Dockerfile
           platforms: linux/arm64
           push: true
-          tags: |
-            ${{ env.BACKEND_IMAGE }}:${{ steps.meta.outputs.tag }}
-            ${{ env.BACKEND_IMAGE }}:latest
+          tags: ${{ env.BACKEND_IMAGE }}:sha-${{ needs.detect-changes.outputs.short_sha }}
+          build-args: |
+            APP_VERSION=sha-${{ needs.detect-changes.outputs.short_sha }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 
-      - name: Build & push frontend (ARM64)
+      - name: Build & push frontend by immutable digest (ARM64)
+        id: build_frontend
+        if: needs.detect-changes.outputs.frontend == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
           file: apps/frontend/Dockerfile
           platforms: linux/arm64
           push: true
-          tags: |
-            ${{ env.FRONTEND_IMAGE }}:${{ steps.meta.outputs.tag }}
-            ${{ env.FRONTEND_IMAGE }}:latest
+          tags: ${{ env.FRONTEND_IMAGE }}:sha-${{ needs.detect-changes.outputs.short_sha }}
           build-args: |
+            APP_VERSION=sha-${{ needs.detect-changes.outputs.short_sha }}
             VITE_API_BASE_URL=/api/v1
             VITE_PAYMENT_GATEWAY_URL=${{ secrets.VITE_PAYMENT_GATEWAY_URL }}
             VITE_PAYMENT_PUBLIC_KEY=${{ secrets.VITE_PAYMENT_PUBLIC_KEY }}
@@ -76,20 +163,117 @@ jobs:
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
 
-      - name: Update Kustomize image tags for Argo CD sync
+      - name: Update Kustomize image digests
+        env:
+          TAG: sha-${{ needs.detect-changes.outputs.short_sha }}
+          BACKEND_DIGEST: ${{ steps.build_backend.outputs.digest }}
+          FRONTEND_DIGEST: ${{ steps.build_frontend.outputs.digest }}
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
-          sed -i "s/newTag: .*/newTag: ${TAG}/g" infra/k8s/kustomization.yaml
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet infra/k8s/kustomization.yaml; then
-            git add infra/k8s/kustomization.yaml
-            git commit -m "chore(gitops): bump images to ${TAG} [skip ci]"
-            git push origin HEAD:main
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          path = Path("infra/k8s/kustomization.yaml")
+          lines = path.read_text(encoding="utf-8").splitlines()
+          updates = {}
+          if os.environ.get("BACKEND_DIGEST"):
+              updates[os.environ["BACKEND_IMAGE"]] = (os.environ["TAG"], os.environ["BACKEND_DIGEST"])
+          if os.environ.get("FRONTEND_DIGEST"):
+              updates[os.environ["FRONTEND_IMAGE"]] = (os.environ["TAG"], os.environ["FRONTEND_DIGEST"])
+
+          out = []
+          i = 0
+          while i < len(lines):
+              line = lines[i]
+              out.append(line)
+              stripped = line.strip()
+              if stripped.startswith("- name: "):
+                  image_name = stripped.split("- name: ", 1)[1].strip()
+                  if image_name in updates:
+                      new_tag, digest = updates[image_name]
+                      i += 1
+                      while i < len(lines) and lines[i].startswith("    "):
+                          i += 1
+                      out.append(f"    newTag: {new_tag}")
+                      out.append(f"    digest: {digest}")
+                      continue
+              i += 1
+
+          path.write_text("\n".join(out) + "\n", encoding="utf-8")
+          PY
+          git diff infra/k8s/kustomization.yaml
+
+      - name: Open or update GitOps promotion PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHORT_SHA: ${{ needs.detect-changes.outputs.short_sha }}
+          TARGET_SHA: ${{ needs.detect-changes.outputs.target_sha }}
+          BACKEND_DIGEST: ${{ steps.build_backend.outputs.digest }}
+          FRONTEND_DIGEST: ${{ steps.build_frontend.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet infra/k8s/kustomization.yaml; then
+            echo "No changes to infra/k8s/kustomization.yaml; skipping PR."
+            exit 0
           fi
 
-      - name: Smoke test public API health
-        continue-on-error: true
+          BRANCH="gitops/promote-${SHORT_SHA}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add infra/k8s/kustomization.yaml
+          git commit -m "chore(gitops): promote images to sha-${SHORT_SHA} by digest"
+          git push --force-with-lease origin "HEAD:${BRANCH}"
+
+          BODY_FILE="$(mktemp)"
+          {
+            echo "## GitOps Image Promotion (\`sha-${SHORT_SHA}\`)"
+            echo ""
+            echo "Promotes verified ARM64 container image digest(s) built from commit \`${TARGET_SHA}\` after CI passed."
+            echo ""
+            echo "### Promoted Digests"
+            if [ -n "$BACKEND_DIGEST" ]; then
+              echo "- **Backend:** \`${BACKEND_IMAGE}@${BACKEND_DIGEST}\` (\`sha-${SHORT_SHA}\`)"
+            else
+              echo "- **Backend:** unchanged (skipped rebuild)"
+            fi
+            if [ -n "$FRONTEND_DIGEST" ]; then
+              echo "- **Frontend:** \`${FRONTEND_IMAGE}@${FRONTEND_DIGEST}\` (\`sha-${SHORT_SHA}\`)"
+            else
+              echo "- **Frontend:** unchanged (skipped rebuild)"
+            fi
+            echo ""
+            echo "### Verification & Rollback"
+            echo "- Merging this PR triggers Argo CD sync and binding deployment verification (\`scripts/verify-deployment.sh\`)."
+            echo "- To roll back, revert this PR (see \`docs/runbooks/rollback.md\`)."
+          } > "$BODY_FILE"
+
+          if gh pr view "$BRANCH" --json url >/dev/null 2>&1; then
+            gh pr edit "$BRANCH" --title "chore(gitops): promote sha-${SHORT_SHA} by digest" --body-file "$BODY_FILE"
+          else
+            gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore(gitops): promote sha-${SHORT_SHA} by digest" \
+              --body-file "$BODY_FILE"
+          fi
+
+  verify-deployment:
+    name: Verify Sync, Effective Version & Binding Smoke Tests
+    needs: [detect-changes]
+    if: ${{ needs.detect-changes.outputs.k8s_changed == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout deployed revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect-changes.outputs.target_sha }}
+
+      - name: Run binding post-deploy verification
+        env:
+          PUBLIC_BASE_URL: https://raizviva.giobadillo.dev
+          EXPECTED_REVISION: ${{ needs.detect-changes.outputs.target_sha }}
         run: |
-          sleep 15
-          curl -fsS -A "RaizViva-HealthCheck/1.0" --retry 6 --retry-delay 10 https://raizviva.giobadillo.dev/api/v1/health
+          set -euo pipefail
+          chmod +x scripts/verify-deployment.sh
+          ./scripts/verify-deployment.sh --mode public --kustomization infra/k8s/kustomization.yaml
