@@ -67,7 +67,7 @@
       "targets": [
         {
           "expr": "(sum(count_over_time({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" [$__range])) or vector(0))",
-          "legendFormat": "",
+          "legendFormat": "Solicitudes",
           "queryType": "instant",
           "editorMode": "code",
           "refId": "A",
@@ -79,13 +79,15 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "short",
+          "displayName": "Solicitudes"
         },
         "overrides": []
       },
       "options": {
         "graphMode": "none",
-        "colorMode": "value"
+        "colorMode": "value",
+        "textMode": "value"
       },
       "id": 1
     },
@@ -106,7 +108,7 @@
       "targets": [
         {
           "expr": "(sum(count_over_time({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | statusCode >= 400 | statusCode < 500 [$__range])) or vector(0))",
-          "legendFormat": "",
+          "legendFormat": "Errores 4xx",
           "queryType": "instant",
           "editorMode": "code",
           "refId": "A",
@@ -118,13 +120,15 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "short",
+          "displayName": "Errores 4xx"
         },
         "overrides": []
       },
       "options": {
         "graphMode": "none",
-        "colorMode": "value"
+        "colorMode": "value",
+        "textMode": "value"
       },
       "id": 2
     },
@@ -145,7 +149,7 @@
       "targets": [
         {
           "expr": "(sum(count_over_time({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | statusCode >= 500 [$__range])) or vector(0))",
-          "legendFormat": "",
+          "legendFormat": "Errores 5xx",
           "queryType": "instant",
           "editorMode": "code",
           "refId": "A",
@@ -157,13 +161,15 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "short",
+          "displayName": "Errores 5xx"
         },
         "overrides": []
       },
       "options": {
         "graphMode": "none",
-        "colorMode": "value"
+        "colorMode": "value",
+        "textMode": "value"
       },
       "id": 3
     },
@@ -184,7 +190,7 @@
       "targets": [
         {
           "expr": "(sum(count_over_time({service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | statusCode = 409 [$__range])) or vector(0))",
-          "legendFormat": "",
+          "legendFormat": "Conflictos 409",
           "queryType": "instant",
           "editorMode": "code",
           "refId": "A",
@@ -196,13 +202,15 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "short",
+          "displayName": "Conflictos 409"
         },
         "overrides": []
       },
       "options": {
         "graphMode": "none",
-        "colorMode": "value"
+        "colorMode": "value",
+        "textMode": "value"
       },
       "id": 4
     },
@@ -248,7 +256,32 @@
         "defaults": {
           "unit": "short"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "4xx"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "5xx"
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {

@@ -100,7 +100,7 @@
         },
         {
           "expr": "count(sum by (session_id) (count_over_time({kind=\"event\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" | session_id != \"\" | event_name=\"checkout_step_completed\" | event_data_step=\"1\" [$__range]))) or vector(0)",
-          "legendFormat": "Completó método de pago",
+          "legendFormat": "Completó entrega y tarjeta",
           "queryType": "instant",
           "editorMode": "code",
           "refId": "D",
@@ -111,7 +111,7 @@
         },
         {
           "expr": "count(sum by (session_id) (count_over_time({kind=\"event\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\" | session_id != \"\" | event_name=\"checkout_step_completed\" | event_data_step=\"2\" [$__range]))) or vector(0)",
-          "legendFormat": "Completó entrega",
+          "legendFormat": "Confirmó resumen",
           "queryType": "instant",
           "editorMode": "code",
           "refId": "E",
@@ -136,12 +136,92 @@
         "defaults": {
           "unit": "short"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Exploró producto"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Agregó al carrito"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Abrió checkout"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "D"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Completó entrega y tarjeta"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "E"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Confirmó resumen"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "F"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Pago aprobado"
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "orientation": "horizontal",
         "displayMode": "basic",
-        "showUnfilled": true
+        "showUnfilled": true,
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        }
       },
       "id": 1
     },
@@ -256,7 +336,20 @@
         "defaults": {
           "unit": "short"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Excepciones"
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -311,7 +404,32 @@
         "defaults": {
           "unit": "ms"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "LCP"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "INP"
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -355,7 +473,20 @@
         "defaults": {
           "unit": "short"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "CLS"
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
