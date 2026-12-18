@@ -72,6 +72,103 @@ Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural p
 | `pnpm db:migrate` | Applies Prisma 7 migrations to PostgreSQL |
 | `pnpm db:seed` | Runs idempotent `upsert` seed for the 10 Raíz Viva natural products |
 | `pnpm db:reset` | Resets the database, re-applies migrations, and re-seeds |
+| `pnpm obs:up` | Starts local Grafana observability stack (`Grafana :3001`, `Loki`, `Pyroscope`, `Alloy`) |
+| `pnpm obs:down` | Stops local Grafana observability stack |
+
+## Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| **Frontend SPA** | React 19, TypeScript 5.9, Vite 8, Tailwind CSS v4, shadcn/ui (Radix), Redux Toolkit, React Hook Form, React Router, Sonner |
+| **Backend API** | NestJS 12 (Clean / Hexagonal Architecture + Railway Oriented Programming `Result<T, E>`), Prisma 7 (`@prisma/adapter-pg`), `class-validator`, Helmet, Swagger/OpenAPI |
+| **Database** | PostgreSQL 17 Alpine (UUID v4 PKs, integer-cent COP amounts, `CHECK (stock >= 0)`, atomic row-level stock settlement) |
+| **Shared Contracts** | `@raiz-viva/shared` dual CJS/ESM workspace package (Zod v4 schemas, DTOs, COP fee/shipping constants) |
+| **Testing & Quality** | Jest 30 + Supertest (PostgreSQL 17 E2E + concurrency race tests), Vitest 5 + React Testing Library + V8 coverage (`>= 80%` enforced) |
+| **Cloud & IaC** | Oracle Cloud Infrastructure (OCI ARM64), k3s, Traefik (OWASP security headers), Argo CD (GitOps), Terraform (`cloudflare` provider), Docker multi-stage ARM64 |
+| **CI/CD & Security** | GitHub Actions (`ubuntu-24.04-arm` native builds, GHCR, Trivy image scan, Terraform validate, automated `D-17` hygiene), Cloudflare Zero Trust Tunnel (0 public ports) |
+| **Observability** | Grafana 11.6, Grafana Loki (structured PCI-safe JSON logs), Grafana Alloy + Faro Web SDK (RUM, Web Vitals, product funnel analytics, React `ErrorBoundary`), Grafana Pyroscope (continuous CPU/heap profiling) |
+
+## Application Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser["Browser (React 19 SPA — Mobile-First)"]
+        UI["Catalog / Detail / Cart / 3-Step Checkout Modal"]
+        Redux["Redux Toolkit Store\n(cartSlice + checkoutSlice)\nPCI-safe localStorage"]
+        Faro["Grafana Faro Web SDK\n+ ErrorBoundary"]
+        UI --> Redux
+        UI --> Faro
+    end
+
+    Gateway["Sandbox Payment Gateway\n(Direct Card Tokenization\n& Transaction API)"]
+
+    subgraph API["NestJS 12 Backend (Clean / Hexagonal + ROP)"]
+        Ctrl["HTTP Controllers\n+ ValidationPipe\n+ RequestLoggingInterceptor"]
+        UC["Application Use Cases\n(ProcessCheckout, SettleTransaction,\nHandlePaymentWebhook, Backoff)"]
+        Domain["Pure Domain Layer\n(Result<T,E>, Money VO, Ports)\nZero NestJS / Prisma imports"]
+        Adapters["Infrastructure Adapters\n(Prisma Repositories,\nHTTP Payment Adapter, Pyroscope)"]
+        Ctrl --> UC --> Domain
+        UC --> Adapters
+    end
+
+    PG[("PostgreSQL 17\n(ACID + CHECK stock >= 0\n+ Idempotency Keys)")]
+
+    UI -- "1. POST /tokens/cards\n(PAN/CVC never touch backend)" --> Gateway
+    UI -- "2. /api/v1/* (HTTPS + Idempotency-Key)" --> Ctrl
+    Adapters -- "3. SHA-256 signed charge\n& exponential backoff polling" --> Gateway
+    Gateway -. "4. Signed webhook\n/api/v1/payments/events" .-> Ctrl
+    Adapters --> PG
+```
+
+## Infrastructure, GitOps CI/CD & Observability Architecture
+
+```mermaid
+flowchart TD
+    Dev["Developer Push / PR"] --> GH["GitHub Public Repo\ngiovannybm/raiz-viva-store"]
+
+    subgraph Actions["GitHub Actions (CI / CD)"]
+        CI["CI Workflow\nBuild + Tests (>=80%)\nHexagonal & Hygiene Checks\nTerraform Validate + Trivy"]
+        CD["Deploy Workflow (ubuntu-24.04-arm)\nBuild ARM64 Images -> GHCR\nBump infra/k8s/kustomization.yaml"]
+    end
+
+    GH --> CI
+    GH --> CD
+    CD --> GHCR["GitHub Container Registry\n(linux/arm64)"]
+    CD -- "GitOps tag commit [skip ci]" --> GH
+
+    User["Shopper / Evaluator Browser"] --> CF["Cloudflare Edge + Zero Trust Tunnel\n(Managed via infra/terraform/)\nTLS 1.3 + DNS + 0 Open OCI Ports"]
+
+    subgraph OCI["Oracle Cloud Compute (ARM64 — 11 GiB RAM) — k3s"]
+        Tunnel["cloudflared daemon\n(outbound-only tunnel)"]
+        Traefik["Traefik Ingress\n+ OWASP Security Headers Middleware"]
+        Argo["Argo CD (GitOps Pull)\nargocd.giobadillo.dev (Guest Read-Only)"]
+
+        subgraph AppNS["Namespace: raiz-viva"]
+            FE["Frontend Pod\n(nginx-unprivileged ARM64)\nraizviva.giobadillo.dev"]
+            BE["Backend Pod\n(NestJS + Prisma initContainer)\n/api/v1 & /api/docs"]
+            DB[("PostgreSQL 17 StatefulSet\n5Gi local-path PVC")]
+            Loki["Grafana Loki\n(JSON Logs)"]
+            Pyro["Grafana Pyroscope\n(CPU/Heap Flamegraphs)"]
+            Alloy["Grafana Alloy\n(/collect Faro RUM)"]
+            Grafana["Grafana 11.6\ngrafana.giobadillo.dev (Guest Viewer)"]
+        end
+    end
+
+    CF --> Tunnel --> Traefik
+    Traefik --> FE
+    Traefik --> BE
+    Traefik --> Argo
+    Traefik --> Grafana
+    Traefik -- "/collect" --> Alloy
+    Argo -- "Watches infra/k8s/" --> GH
+    Argo -- "Pulls images" --> GHCR
+    BE --> DB
+    BE -- "LOKI_PUSH_URL" --> Loki
+    BE -- "PYROSCOPE_SERVER_ADDRESS" --> Pyro
+    Alloy --> Loki
+    Grafana --> Loki
+    Grafana --> Pyro
+```
 
 ## Live Deployment & Cloud Infrastructure (IaC)
 
@@ -109,27 +206,27 @@ After starting, migrating, and seeding the local PostgreSQL 17 database as shown
 
 ### Backend — Jest 30, Supertest, PostgreSQL 17
 
-**Test Suites: 22 passed, 22 total** (including five PostgreSQL E2E suites using Supertest) · **Tests: 227 passed, 227 total**
+**Test Suites: 23 passed, 23 total** (including five PostgreSQL E2E suites using Supertest) · **Tests: 232 passed, 232 total**
 
 | Metric | Measured | Covered / Total |
 |--------|---------:|----------------:|
-| Statements | 95.4% | 935/980 |
-| Branches | 87.37% | 533/610 |
-| Functions | 93.18% | 164/176 |
-| Lines | 96.42% | 864/896 |
+| Statements | 95.06% | 1001/1053 |
+| Branches | 86.11% | 589/684 |
+| Functions | 92.59% | 175/189 |
+| Lines | 95.96% | 927/966 |
 
 Coverage excludes test files, generated Prisma code (`src/generated/**`), bootstrap (`src/main.ts`), NestJS module wiring (`*.module.ts`), and type-only files (`*.types.ts`).
 
 ### Frontend — Vitest 5, React Testing Library, V8
 
-**Test Files: 11 passed (11)** · **Tests: 80 passed (80)**
+**Test Files: 12 passed (12)** · **Tests: 84 passed (84)**
 
 | Metric | Measured | Covered / Total |
 |--------|---------:|----------------:|
-| Statements | 86.66% | 1066/1230 |
-| Branches | 84.73% | 844/996 |
-| Functions | 83.6% | 255/305 |
-| Lines | 86.84% | 1043/1201 |
+| Statements | 88.06% | 1107/1257 |
+| Branches | 85.50% | 867/1014 |
+| Functions | 86.12% | 267/310 |
+| Lines | 88.35% | 1077/1219 |
 
 Coverage excludes spec files and test helpers (`src/test/**`), bootstrap (`src/main.tsx`), Vite declarations (`src/vite-env.d.ts`), and copy-owned Radix wrappers (`src/components/ui/**`).
 
