@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef } from 'react';
-import { Navigate, Route, Routes } from 'react-router';
+import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { toast } from 'sonner';
 import { AppShell } from '@/components/layout/AppShell';
 import { CartPage } from '@/pages/CartPage';
@@ -16,10 +16,15 @@ const CheckoutModal = lazy(() =>
 
 export function App() {
   const dispatch = useAppDispatch();
+  const { pathname } = useLocation();
   const catalogStatus = useAppSelector(selectCatalogStatus);
   const adjustmentNotices = useAppSelector(selectCartAdjustmentNotices);
   const isCheckoutOpen = useAppSelector(selectIsCheckoutOpen);
   const shownNoticeIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [pathname]);
 
   useEffect(() => {
     if (catalogStatus === 'idle') {

@@ -8,3 +8,7 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   }
   globalThis.ResizeObserver = ResizeObserverStub;
 }
+
+if (typeof window !== 'undefined') {
+  window.scrollTo = () => {};
+}
