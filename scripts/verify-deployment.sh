@@ -78,16 +78,24 @@ run_http_smoke() {
     curl_extra=(-H "Host: ${host_header}")
   fi
 
-  echo "==> Smoke test 1/4: GET /api/v1/health"
-  local health_out health_code health_body
-  health_out=$(curl -sS --max-time 15 -w "\n%{http_code}" -A "RaizViva-Verify/1.0" "${curl_extra[@]}" "${base_url}/api/v1/health")
-  health_code=$(echo "$health_out" | tail -n1)
-  health_body=$(echo "$health_out" | sed '$d')
-  if [[ "$health_code" != "200" ]]; then
-    echo "FAIL: /api/v1/health returned HTTP ${health_code}" >&2
-    echo "$health_body" | head -c 400 >&2
-    return 1
-  fi
+  echo "==> Smoke test 1/4: GET /api/v1/health (waiting up to ${WAIT_SECONDS}s for rollout/sync)"
+  local health_out health_code health_body deadline
+  deadline=$(( $(date +%s) + WAIT_SECONDS ))
+  while true; do
+    health_out=$(curl -sS --max-time 15 -w "\n%{http_code}" -A "RaizViva-Verify/1.0" ${curl_extra[@]+"${curl_extra[@]}"} "${base_url}/api/v1/health" || printf '\n000')
+    health_code=$(echo "$health_out" | tail -n1)
+    health_body=$(echo "$health_out" | sed '$d')
+    if [[ "$health_code" == "200" ]]; then
+      break
+    fi
+    if (( $(date +%s) >= deadline )); then
+      echo "FAIL: /api/v1/health returned HTTP ${health_code}" >&2
+      echo "$health_body" | head -c 400 >&2
+      return 1
+    fi
+    echo "  waiting for /api/v1/health (last HTTP ${health_code})..."
+    sleep 10
+  done
   echo "$health_body" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
@@ -98,7 +106,7 @@ print("PASS: /api/v1/health -> status=ok, database=up")
 
   echo "==> Smoke test 2/4: GET /api/v1/products"
   local prod_out prod_code prod_body
-  prod_out=$(curl -sS --max-time 15 -w "\n%{http_code}" -A "RaizViva-Verify/1.0" "${curl_extra[@]}" "${base_url}/api/v1/products")
+  prod_out=$(curl -sS --max-time 15 -w "\n%{http_code}" -A "RaizViva-Verify/1.0" ${curl_extra[@]+"${curl_extra[@]}"} "${base_url}/api/v1/products")
   prod_code=$(echo "$prod_out" | tail -n1)
   prod_body=$(echo "$prod_out" | sed '$d')
   if [[ "$prod_code" != "200" ]]; then
@@ -115,7 +123,7 @@ print(f"PASS: /api/v1/products -> {len(items)} products")
 
   echo "==> Smoke test 3/4: GET /api/docs-json"
   local docs_out docs_code docs_body
-  docs_out=$(curl -sS --max-time 15 -w "\n%{http_code}" -A "RaizViva-Verify/1.0" "${curl_extra[@]}" "${base_url}/api/docs-json")
+  docs_out=$(curl -sS --max-time 15 -w "\n%{http_code}" -A "RaizViva-Verify/1.0" ${curl_extra[@]+"${curl_extra[@]}"} "${base_url}/api/docs-json")
   docs_code=$(echo "$docs_out" | tail -n1)
   docs_body=$(echo "$docs_out" | sed '$d')
   if [[ "$docs_code" != "200" ]]; then
@@ -135,7 +143,7 @@ print(f"PASS: /api/docs-json -> OpenAPI {version}")
   hdr_file="$(mktemp)"
   body_file="$(mktemp)"
   trap 'rm -f "$hdr_file" "$body_file"' RETURN
-  front_code=$(curl -sS --max-time 15 -D "$hdr_file" -o "$body_file" -w "%{http_code}" -A "RaizViva-Verify/1.0" "${curl_extra[@]}" "${base_url}/")
+  front_code=$(curl -sS --max-time 15 -D "$hdr_file" -o "$body_file" -w "%{http_code}" -A "RaizViva-Verify/1.0" ${curl_extra[@]+"${curl_extra[@]}"} "${base_url}/")
   if [[ "$front_code" != "200" ]]; then
     echo "FAIL: / returned HTTP ${front_code}" >&2
     return 1

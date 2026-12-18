@@ -47,11 +47,18 @@ spec:
             - name: metrics
               containerPort: 9187
           env:
-            - name: DATA_SOURCE_NAME
+            - name: DATA_SOURCE_URI
+              value: postgres:5432/raiz_viva_db?sslmode=disable
+            - name: DATA_SOURCE_USER
               valueFrom:
                 secretKeyRef:
                   name: raiz-viva-secrets
-                  key: DATABASE_URL
+                  key: POSTGRES_USER
+            - name: DATA_SOURCE_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: raiz-viva-secrets
+                  key: POSTGRES_PASSWORD
           readinessProbe:
             httpGet:
               path: /metrics
