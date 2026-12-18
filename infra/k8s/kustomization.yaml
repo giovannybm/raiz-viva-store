@@ -13,6 +13,9 @@ resources:
   - observability.yaml
 
 configMapGenerator:
+  - name: alloy-config
+    files:
+      - alloy/config.alloy
   - name: grafana-dashboards
     files:
       - grafana/dashboards/raiz-viva-overview.json

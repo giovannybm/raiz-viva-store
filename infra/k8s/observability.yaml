@@ -1,31 +1,6 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: alloy-config
-  namespace: raiz-viva
-data:
-  config.alloy: |
-    faro.receiver "raiz_viva" {
-      server {
-        listen_address           = "0.0.0.0"
-        listen_port              = 12347
-        cors_allowed_origins     = ["https://raizviva.giobadillo.dev", "http://localhost:5173"]
-        max_allowed_payload_size = "5MiB"
-      }
-      output {
-        logs = [loki.write.local.receiver]
-      }
-    }
-
-    loki.write "local" {
-      endpoint {
-        url = "http://loki.raiz-viva.svc.cluster.local:3100/loki/api/v1/push"
-      }
-    }
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
   name: grafana-provisioning
   namespace: raiz-viva
 data:
@@ -175,6 +150,9 @@ spec:
             - run
             - --server.http.listen-addr=0.0.0.0:12345
             - /etc/alloy/config.alloy
+          env:
+            - name: LOKI_PUSH_URL
+              value: http://loki.raiz-viva.svc.cluster.local:3100/loki/api/v1/push
           ports:
             - containerPort: 12347
               name: faro

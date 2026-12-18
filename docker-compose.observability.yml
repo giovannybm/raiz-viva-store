@@ -27,7 +27,7 @@ services:
     ports:
       - "12347:12347"
     volumes:
-      - ./infra/observability/alloy-config.alloy:/etc/alloy/config.alloy:ro
+      - ./infra/k8s/alloy/config.alloy:/etc/alloy/config.alloy:ro
     depends_on:
       - loki
 

@@ -1,4 +1,7 @@
 faro.receiver "raiz_viva" {
+  // Index only the low-cardinality signal type; session IDs stay in the log body.
+  extra_log_labels = { kind = "", service_name = "raiz-viva-faro" }
+
   server {
     listen_address           = "0.0.0.0"
     listen_port              = 12347
