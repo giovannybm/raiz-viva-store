@@ -72,7 +72,7 @@ Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural p
 | `pnpm db:migrate` | Applies Prisma 7 migrations to PostgreSQL |
 | `pnpm db:seed` | Runs idempotent `upsert` seed for the 10 Raíz Viva natural products |
 | `pnpm db:reset` | Resets the database, re-applies migrations, and re-seeds |
-| `pnpm obs:up` | Starts local Grafana observability stack (`Grafana :3001`, `Loki`, `Pyroscope`, `Alloy`) |
+| `pnpm obs:up` | Starts local Grafana observability stack (`Grafana :3001`, `Prometheus`, `Loki`, `Pyroscope`, `Alloy`) |
 | `pnpm obs:down` | Stops local Grafana observability stack |
 
 ## Technology Stack
@@ -86,7 +86,7 @@ Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural p
 | **Testing & Quality** | Jest 30 + Supertest (PostgreSQL 17 E2E + concurrency race tests), Vitest 5 + React Testing Library + V8 coverage (`>= 80%` enforced) |
 | **Cloud & IaC** | Oracle Cloud Infrastructure (OCI ARM64), k3s, Traefik (OWASP security headers), Argo CD (GitOps), Terraform (`cloudflare` provider), Docker multi-stage ARM64 |
 | **CI/CD & Security** | GitHub Actions (`ubuntu-24.04-arm` native builds, GHCR, Trivy image scan, Terraform validate, automated `D-17` hygiene), Cloudflare Zero Trust Tunnel (0 public ports) |
-| **Observability** | Grafana 11.6, Grafana Loki (structured PCI-safe JSON logs), Grafana Alloy + Faro Web SDK (RUM, Web Vitals, product funnel analytics, React `ErrorBoundary`), Grafana Pyroscope (continuous wall-time and heap profiling) |
+| **Observability** | Grafana 11.6, Prometheus (HTTP RED metrics, k3s metrics, and alert rules), kube-state-metrics, Grafana Loki (structured PCI-safe JSON logs), Grafana Alloy + Faro Web SDK (RUM, Web Vitals, product funnel analytics, React `ErrorBoundary`), Grafana Pyroscope (continuous wall-time and heap profiling) |
 
 ## Application Architecture
 
@@ -148,7 +148,9 @@ flowchart TD
             BE["Backend Pod\n(NestJS + Prisma initContainer)\n/api/v1 & /api/docs"]
             DB[("PostgreSQL 17 StatefulSet\n5Gi local-path PVC")]
             Loki["Grafana Loki\n(JSON Logs)"]
-            Pyro["Grafana Pyroscope\n(CPU/Heap Flamegraphs)"]
+            Pyro["Grafana Pyroscope\n(Wall-Time / Heap Flamegraphs)"]
+            Prom["Prometheus\n(Internal scrape + alert rules)"]
+            State["kube-state-metrics\n(Pod readiness and restarts)"]
             Alloy["Grafana Alloy\n(/collect Faro RUM)"]
             Grafana["Grafana 11.6\ngrafana.giobadillo.dev (Guest Viewer)"]
         end
@@ -168,6 +170,10 @@ flowchart TD
     Alloy --> Loki
     Grafana --> Loki
     Grafana --> Pyro
+    Grafana --> Prom
+    Prom -- "internal :9464/metrics" --> BE
+    Prom -- "TLS and nodes/metrics RBAC" --> Kubelet["k3s kubelet\n(Node, pod and PVC metrics)"]
+    Prom --> State
 ```
 
 ## Live Deployment & Cloud Infrastructure (IaC)
@@ -186,10 +192,13 @@ Deployed on **Oracle Cloud Infrastructure (OCI ARM64)** running **k3s + Traefik 
 | Dashboard | What it shows |
 |---|---|
 | [Backend · Logs & Errors](https://grafana.giobadillo.dev/d/raiz-viva-backend-logs) | HTTP 4xx/5xx and 409 counts, payment states recorded by the API, and summarized recent request logs. |
-| [Backend · Performance](https://grafana.giobadillo.dev/d/raiz-viva-backend-performance) | Request throughput, p50/p95/p99 latency and 5xx rate derived from Loki; wall-time and retained-heap flamegraphs from Pyroscope. Wall time is not CPU time. |
+| [Backend · Performance](https://grafana.giobadillo.dev/d/raiz-viva-backend-performance) | Prometheus request rate, 5xx ratio, p50/p95/p99 latency, p95 by route and a latency heatmap. Pyroscope adds wall-time and retained-heap flamegraphs. |
 | [Frontend · Funnel & RUM](https://grafana.giobadillo.dev/d/raiz-viva-frontend-funnel) | Distinct Faro sessions per stage, checkout outcomes, browser exceptions and p75 Web Vitals (LCP, INP, CLS). Stages are counted independently, not as ordered conversions. |
+| [Infrastructure & Alerts](https://grafana.giobadillo.dev/d/raiz-viva-infrastructure) | Node and pod CPU/memory, pod readiness and restarts, PostgreSQL disk headroom, scrape health and firing alerts. |
 
-Both k3s and `pnpm obs:up` provision the same [dashboard JSON files](./infra/k8s/grafana/dashboards). For local telemetry, start the stack and set `LOKI_PUSH_URL=http://localhost:3100/loki/api/v1/push` and `PYROSCOPE_SERVER_ADDRESS=http://localhost:4040` for the backend and `VITE_FARO_COLLECTOR_URL=/collect` for the frontend. Both the Vite dev server and the production storefront route `/collect` to Alloy on the same origin. Grafana opens at [http://localhost:3001](http://localhost:3001). Traffic and interactions are needed to populate the panels.
+Both k3s and `pnpm obs:up` provision the same [dashboard JSON files](./infra/k8s/grafana/dashboards). For local telemetry, start the stack and set `LOKI_PUSH_URL=http://localhost:3100/loki/api/v1/push` and `PYROSCOPE_SERVER_ADDRESS=http://localhost:4040` for the backend and `VITE_FARO_COLLECTOR_URL=/collect` for the frontend. Both the Vite dev server and the production storefront route `/collect` to Alloy on the same origin. Grafana opens at [http://localhost:3001](http://localhost:3001). Traffic and interactions are needed to populate the panels. To test HTTP metrics with Docker Desktop, also start the backend with `METRICS_PORT=9464` and `METRICS_HOST=0.0.0.0` on a trusted network; Compose Prometheus scrapes `host.docker.internal:9464`. Kubernetes-only charts remain empty in Compose. The app's public HTTP listener does not serve `/metrics`.
+
+Prometheus evaluates [three versioned alerts](./infra/k8s/prometheus/alerts.yaml): an unreachable backend scrape for 2 minutes, more than 5% HTTP 5xx with at least 20 requests per 5-minute window, and less than 15% free space on the filesystem backing the PostgreSQL volume. CI tests firing and low-traffic behavior with `promtool`. Grafana shows rule state; delivery to email or chat is not configured.
 
 ## Local Endpoints
 

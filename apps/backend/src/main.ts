@@ -5,6 +5,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { DomainExceptionFilter } from './infrastructure/http/filters/domain-exception.filter';
+import { createHttpMetrics } from './infrastructure/observability/http-metrics';
 import { initPyroscope } from './infrastructure/observability/pyroscope';
 import { RequestLoggingInterceptor } from './infrastructure/observability/structured-logger';
 
@@ -58,8 +59,20 @@ export function configureApp(app: INestApplication): void {
 async function bootstrap(): Promise<void> {
   initPyroscope();
   const app = await NestFactory.create(AppModule);
+  const metricsPort = Number(process.env.METRICS_PORT ?? 0);
+  const metrics = metricsPort ? createHttpMetrics() : undefined;
+  if (metrics) app.use(metrics.middleware);
   configureApp(app);
   const port = Number(process.env.PORT ?? 3000);
+  if (metrics) {
+    const listener = metrics.createListener();
+    app.enableShutdownHooks();
+    await new Promise<void>((resolve, reject) => {
+      listener.once('error', reject);
+      listener.listen(metricsPort, process.env.METRICS_HOST ?? '127.0.0.1', resolve);
+    });
+    app.getHttpServer().once('close', () => listener.close());
+  }
   await app.listen(port, '0.0.0.0');
   Logger.log(`API listening on http://127.0.0.1:${port}/api/v1`, 'Bootstrap');
 }

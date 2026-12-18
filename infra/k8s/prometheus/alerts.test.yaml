@@ -1,0 +1,57 @@
+rule_files: [alerts.yaml]
+evaluation_interval: 30s
+
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'up{job="backend",instance="backend:9464"}'
+        values: '1 0+0x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RaizBackendUnavailable
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: RaizBackendUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: backend
+              instance: backend:9464
+              severity: critical
+            exp_annotations:
+              summary: The backend metrics endpoint is unreachable through the Kubernetes Service.
+
+  - interval: 30s
+    input_series:
+      - series: 'raiz_http_request_duration_seconds_count{status="500"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: RaizBackendHigh5xxRate
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'raiz_http_request_duration_seconds_count{status="200"}'
+        values: '0+9x30'
+      - series: 'raiz_http_request_duration_seconds_count{status="500"}'
+        values: '0+1x30'
+      - series: 'kubelet_volume_stats_available_bytes{persistentvolumeclaim="pgdata-postgres-0"}'
+        values: '14+0x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{persistentvolumeclaim="pgdata-postgres-0"}'
+        values: '100+0x30'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: RaizBackendHigh5xxRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: More than 5% of API responses are 5xx with at least 20 requests per 5 minutes.
+      - eval_time: 12m
+        alertname: RaizPostgresDiskLow
+        exp_alerts:
+          - exp_labels:
+              persistentvolumeclaim: pgdata-postgres-0
+              severity: warning
+            exp_annotations:
+              summary: The filesystem backing the PostgreSQL PVC has less than 15% available.

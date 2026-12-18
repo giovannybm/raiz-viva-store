@@ -13,6 +13,9 @@ spec:
     - name: http
       port: 3000
       targetPort: 3000
+    - name: metrics
+      port: 9464
+      targetPort: metrics
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -96,6 +99,8 @@ spec:
           ports:
             - containerPort: 3000
               name: http
+            - containerPort: 9464
+              name: metrics
           env:
             - name: NODE_ENV
               value: production
@@ -107,6 +112,10 @@ spec:
               value: http://pyroscope.raiz-viva.svc.cluster.local:4040
             - name: PYROSCOPE_APP_NAME
               value: raiz-viva-backend
+            - name: METRICS_PORT
+              value: "9464"
+            - name: METRICS_HOST
+              value: 0.0.0.0
             - name: LOKI_PUSH_URL
               value: http://loki.raiz-viva.svc.cluster.local:3100/loki/api/v1/push
             - name: DATABASE_URL

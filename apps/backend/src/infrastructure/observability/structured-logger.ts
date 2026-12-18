@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { CallHandler, ExecutionContext, NestInterceptor } from '@nestjs/common';
+import { HttpException, type CallHandler, type ExecutionContext, type NestInterceptor } from '@nestjs/common';
+import { DomainError } from '../../domain/errors/domain.error';
 import type { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { redactSensitive } from './pci-redaction';
@@ -132,7 +133,9 @@ export class RequestLoggingInterceptor implements NestInterceptor {
             code?: string;
             message?: string;
           };
-          const statusCode = errObj?.statusCode ?? errObj?.status ?? 500;
+          const statusCode = err instanceof DomainError ? err.httpStatus
+            : err instanceof HttpException ? err.getStatus()
+            : errObj?.statusCode ?? errObj?.status ?? 500;
           emitStructuredLog(
             {
               ts: new Date().toISOString(),

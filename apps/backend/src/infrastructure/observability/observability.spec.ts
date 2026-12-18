@@ -1,5 +1,6 @@
 import { of, throwError, lastValueFrom } from 'rxjs';
-import type { CallHandler, ExecutionContext } from '@nestjs/common';
+import { BadRequestException, type CallHandler, type ExecutionContext } from '@nestjs/common';
+import { InsufficientStockError } from '../../domain/errors/domain.error';
 import { redactSensitive, redactString } from './pci-redaction';
 import { RequestLoggingInterceptor } from './structured-logger';
 import { initPyroscope } from './pyroscope';
@@ -78,6 +79,19 @@ describe('Backend Observability (PCI Redaction, Structured Logs & Pyroscope)', (
         reference: 'RV-1',
         paymentStatus: 'APPROVED',
       });
+    });
+
+    it.each([
+      [new InsufficientStockError(), 409],
+      [new BadRequestException(), 400],
+    ])('uses the mapped HTTP status for %s', async (exception, statusCode) => {
+      const lines: string[] = [];
+      const interceptor = new RequestLoggingInterceptor((line) => lines.push(line));
+      const ctx = makeHttpContext({ method: 'POST', url: '/api/v1/checkout' }, { statusCode: 200 });
+      await expect(lastValueFrom(interceptor.intercept(ctx, {
+        handle: () => throwError(() => exception),
+      }))).rejects.toBe(exception);
+      expect(JSON.parse(lines[0]!)).toMatchObject({ statusCode, level: 'warn' });
     });
 
     it('skips noisy health check logs and redacts error payloads', async () => {

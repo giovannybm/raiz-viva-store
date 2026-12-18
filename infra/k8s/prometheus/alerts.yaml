@@ -1,0 +1,29 @@
+groups:
+  - name: raiz-viva
+    rules:
+      - alert: RaizBackendUnavailable
+        expr: up{job="backend"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: The backend metrics endpoint is unreachable through the Kubernetes Service.
+      - alert: RaizBackendHigh5xxRate
+        expr: |
+          ((sum(increase(raiz_http_request_duration_seconds_count{status=~"5.."}[5m])) or vector(0))
+           / sum(increase(raiz_http_request_duration_seconds_count[5m])) > 0.05)
+          and (sum(increase(raiz_http_request_duration_seconds_count[5m])) >= 20)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 5% of API responses are 5xx with at least 20 requests per 5 minutes.
+      - alert: RaizPostgresDiskLow
+        expr: |
+          kubelet_volume_stats_available_bytes{persistentvolumeclaim=~"pgdata-postgres-.*"}
+          / kubelet_volume_stats_capacity_bytes{persistentvolumeclaim=~"pgdata-postgres-.*"} < 0.15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: The filesystem backing the PostgreSQL PVC has less than 15% available.

@@ -100,6 +100,16 @@ jobs:
             console.log('Naming hygiene clean');
           "
 
+  observability-rules:
+    name: Test Prometheus Alert Rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: >-
+          docker run --rm --entrypoint /bin/promtool
+          -v "$PWD/infra/k8s/prometheus:/rules:ro" -w /rules
+          prom/prometheus:v3.5.1 test rules alerts.test.yaml
+
   terraform-validate:
     name: Terraform Validate & Format Check
     runs-on: ubuntu-latest
