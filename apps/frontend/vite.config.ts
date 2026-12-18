@@ -16,6 +16,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      '/collect': {
+        target: 'http://127.0.0.1:12347',
+        changeOrigin: true,
+      },
       '/api': {
         target: 'http://127.0.0.1:3000',
         changeOrigin: true,

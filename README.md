@@ -189,7 +189,7 @@ Deployed on **Oracle Cloud Infrastructure (OCI ARM64)** running **k3s + Traefik 
 | [Backend · Performance](https://grafana.giobadillo.dev/d/raiz-viva-backend-performance) | Request throughput, p50/p95/p99 latency and 5xx rate derived from Loki; wall-time and retained-heap flamegraphs from Pyroscope. Wall time is not CPU time. |
 | [Frontend · Funnel & RUM](https://grafana.giobadillo.dev/d/raiz-viva-frontend-funnel) | Distinct Faro sessions per stage, checkout outcomes, browser exceptions and p75 Web Vitals (LCP, INP, CLS). Stages are counted independently, not as ordered conversions. |
 
-Both k3s and `pnpm obs:up` provision the same [dashboard JSON files](./infra/k8s/grafana/dashboards). For local telemetry, start the stack and set `LOKI_PUSH_URL=http://localhost:3100/loki/api/v1/push` and `PYROSCOPE_SERVER_ADDRESS=http://localhost:4040` for the backend and `VITE_FARO_COLLECTOR_URL=http://localhost:12347/collect` for the frontend. Grafana opens at [http://localhost:3001](http://localhost:3001). Traffic and interactions are needed to populate the panels.
+Both k3s and `pnpm obs:up` provision the same [dashboard JSON files](./infra/k8s/grafana/dashboards). For local telemetry, start the stack and set `LOKI_PUSH_URL=http://localhost:3100/loki/api/v1/push` and `PYROSCOPE_SERVER_ADDRESS=http://localhost:4040` for the backend and `VITE_FARO_COLLECTOR_URL=/collect` for the frontend. Both the Vite dev server and the production storefront route `/collect` to Alloy on the same origin. Grafana opens at [http://localhost:3001](http://localhost:3001). Traffic and interactions are needed to populate the panels.
 
 ## Local Endpoints
 

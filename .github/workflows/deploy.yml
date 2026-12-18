@@ -72,7 +72,7 @@ jobs:
             VITE_PAYMENT_GATEWAY_URL=${{ secrets.VITE_PAYMENT_GATEWAY_URL }}
             VITE_PAYMENT_PUBLIC_KEY=${{ secrets.VITE_PAYMENT_PUBLIC_KEY }}
             VITE_PAYMENT_ENV=sandbox
-            VITE_FARO_COLLECTOR_URL=https://grafana.giobadillo.dev/collect
+            VITE_FARO_COLLECTOR_URL=/collect
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
 

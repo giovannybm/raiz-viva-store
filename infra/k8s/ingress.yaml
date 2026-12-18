@@ -12,6 +12,13 @@ spec:
     - host: raizviva.giobadillo.dev
       http:
         paths:
+          - path: /collect
+            pathType: Exact
+            backend:
+              service:
+                name: alloy
+                port:
+                  number: 12347
           - path: /
             pathType: Prefix
             backend:
