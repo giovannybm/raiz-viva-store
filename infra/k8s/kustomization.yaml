@@ -35,6 +35,6 @@ configMapGenerator:
 
 images:
   - name: ghcr.io/giovannybm/raiz-viva-store-backend
-    newTag: sha-e4f760b
+    newTag: sha-b378d9e
   - name: ghcr.io/giovannybm/raiz-viva-store-frontend
-    newTag: sha-e4f760b
+    newTag: sha-b378d9e
