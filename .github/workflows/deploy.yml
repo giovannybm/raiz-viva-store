@@ -87,8 +87,7 @@ jobs:
             git push origin HEAD:main
           fi
 
-      - name: Smoke test public API health (non-blocking until DNS is live)
-        continue-on-error: true
+      - name: Smoke test public API health
         run: |
           sleep 15
-          curl -fsS --retry 6 --retry-delay 10 https://api.giobadillo.dev/api/v1/health
+          curl -fsS --retry 6 --retry-delay 10 https://raizviva.giobadillo.dev/api/v1/health
