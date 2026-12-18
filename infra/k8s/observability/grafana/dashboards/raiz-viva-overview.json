@@ -1,70 +1,207 @@
 {
   "uid": "raiz-viva-overview",
-  "title": "Raíz Viva · Inicio",
-  "description": "Índice de observabilidad. Usa los enlaces para abrir cada vista.",
-  "tags": [
-    "raiz-viva",
-    "overview"
-  ],
+  "title": "Raíz Viva · 00 · Estado general",
+  "description": "Vista ejecutiva del estado de la tienda, pagos, API, infraestructura y despliegues GitOps.",
+  "tags": ["raiz-viva", "overview"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "editable": false,
-  "refresh": "1m",
-  "time": {
-    "from": "now-6h",
-    "to": "now"
-  },
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
   "links": [
-    {
-      "title": "Backend · Logs y errores",
-      "url": "/d/raiz-viva-backend-logs",
-      "type": "link",
-      "includeVars": false,
-      "keepTime": true,
-      "targetBlank": false
-    },
-    {
-      "title": "Backend · Rendimiento",
-      "url": "/d/raiz-viva-backend-performance",
-      "type": "link",
-      "includeVars": false,
-      "keepTime": true,
-      "targetBlank": false
-    },
-    {
-      "title": "Frontend · Embudo y RUM",
-      "url": "/d/raiz-viva-frontend-funnel",
-      "type": "link",
-      "includeVars": false,
-      "keepTime": true,
-      "targetBlank": false
-    },
-    {
-      "title": "Infraestructura y alertas",
-      "url": "/d/raiz-viva-infrastructure",
-      "type": "link",
-      "includeVars": false,
-      "keepTime": true,
-      "targetBlank": false
-    }
+    { "title": "01 · Negocio y pagos", "url": "/d/raiz-viva-business", "type": "link", "includeVars": false, "keepTime": true, "targetBlank": false },
+    { "title": "02 · Experiencia del usuario", "url": "/d/raiz-viva-frontend-funnel", "type": "link", "includeVars": false, "keepTime": true, "targetBlank": false },
+    { "title": "03 · API y rendimiento", "url": "/d/raiz-viva-backend-performance", "type": "link", "includeVars": false, "keepTime": true, "targetBlank": false },
+    { "title": "04 · Infraestructura y BD", "url": "/d/raiz-viva-infrastructure", "type": "link", "includeVars": false, "keepTime": true, "targetBlank": false },
+    { "title": "05 · Despliegues y GitOps", "url": "/d/raiz-viva-gitops", "type": "link", "includeVars": false, "keepTime": true, "targetBlank": false },
+    { "title": "06 · Diagnóstico técnico", "url": "/d/raiz-viva-backend-logs", "type": "link", "includeVars": false, "keepTime": true, "targetBlank": false }
   ],
   "panels": [
     {
-      "title": "Elige una vista",
+      "id": 1,
+      "title": "API Backend · réplicas activas",
+      "type": "stat",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "description": "Instancias de backend alcanzables por Prometheus (objetivo: 2).",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum(up{job=\"backend\"}) or vector(0)", "legendFormat": "Réplicas API", "instant": true, "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "options": { "textMode": "value", "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "Réplicas API",
+          "noValue": "Sin datos",
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "orange", "value": 1 }, { "color": "green", "value": 2 }] }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "Frontend · réplicas listas",
+      "type": "stat",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "description": "Pods de frontend en estado Ready (objetivo: 2).",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum(kube_pod_status_ready{namespace=\"raiz-viva\",pod=~\"frontend-.*\",condition=\"true\"}) or vector(0)", "legendFormat": "Réplicas Frontend", "instant": true, "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "options": { "textMode": "value", "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "Réplicas Frontend",
+          "noValue": "Sin datos",
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "orange", "value": 1 }, { "color": "green", "value": 2 }] }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "PostgreSQL 17",
+      "type": "stat",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "description": "Disponibilidad reportada por postgres_exporter.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "max(pg_up) or vector(0)", "legendFormat": "PostgreSQL", "instant": true, "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "options": { "textMode": "value", "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "PostgreSQL",
+          "noValue": "Sin datos",
+          "mappings": [{ "type": "value", "options": { "0": { "text": "Caído", "color": "red" }, "1": { "text": "Disponible", "color": "green" } } }],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "Alertas activas",
+      "type": "stat",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "description": "Alertas de Prometheus disparadas actualmente.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)", "legendFormat": "Alertas", "instant": true, "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "options": { "textMode": "value", "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "Alertas activas",
+          "noValue": "0",
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "Solicitudes API · periodo",
+      "type": "stat",
+      "gridPos": { "x": 0, "y": 4, "w": 6, "h": 4 },
+      "description": "Total de solicitudes HTTP atendidas por el backend en la ventana seleccionada.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "round(sum(increase(raiz_http_request_duration_seconds_count[$__range]))) or vector(0)", "legendFormat": "Solicitudes", "instant": true, "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "options": { "textMode": "value", "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": { "defaults": { "displayName": "Solicitudes API", "noValue": "0", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "id": 6,
+      "title": "Latencia API p95",
+      "type": "stat",
+      "gridPos": { "x": 6, "y": 4, "w": 6, "h": 4 },
+      "description": "Percentil 95 de latencia de respuesta del backend.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(raiz_http_request_duration_seconds_bucket[5m])))", "legendFormat": "p95", "instant": true, "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "options": { "textMode": "value", "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "Latencia p95",
+          "unit": "s",
+          "noValue": "Sin tráfico reciente",
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 0.3 }, { "color": "red", "value": 1 }] }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "title": "Checkouts aprobados",
+      "type": "stat",
+      "gridPos": { "x": 12, "y": 4, "w": 6, "h": 4 },
+      "description": "Pagos confirmados en estado APPROVED registrados por el backend.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "round(sum(increase(raiz_checkout_attempts_total{status=\"APPROVED\"}[$__range]))) or vector(0)", "legendFormat": "Aprobados", "instant": true, "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "options": { "textMode": "value", "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": { "defaults": { "displayName": "Aprobados", "noValue": "0", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "id": 8,
+      "title": "Colector Faro (Alloy)",
+      "type": "stat",
+      "gridPos": { "x": 18, "y": 4, "w": 6, "h": 4 },
+      "description": "Estado del receptor de telemetría de navegador y logs de pods.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "max(up{job=\"alloy\"}) or vector(0)", "legendFormat": "Alloy", "instant": true, "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "options": { "textMode": "value", "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "Alloy / Faro",
+          "noValue": "Sin datos",
+          "mappings": [{ "type": "value", "options": { "0": { "text": "Caído", "color": "red" }, "1": { "text": "Operativo", "color": "green" } } }],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "title": "Tasa de solicitudes API por código HTTP",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 8, "w": 14, "h": 8 },
+      "description": "Solicitudes por segundo agregadas entre todas las réplicas del backend.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum by (status) (rate(raiz_http_request_duration_seconds_count[5m]))", "legendFormat": "HTTP {{status}}", "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps", "noValue": "Sin solicitudes en el periodo" }, "overrides": [] }
+    },
+    {
+      "id": 10,
+      "title": "Resultados de checkout (backend)",
+      "type": "bargauge",
+      "gridPos": { "x": 14, "y": 8, "w": 10, "h": 8 },
+      "description": "Distribución real de resultados de checkout medidos en el backend.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "round(sum by (status) (increase(raiz_checkout_attempts_total[$__range])))", "legendFormat": "{{status}}", "instant": true, "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "options": { "orientation": "horizontal", "displayMode": "basic", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
+      "fieldConfig": { "defaults": { "noValue": "Sin checkouts en el periodo", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "id": 11,
+      "title": "Guía rápida de vistas",
       "type": "text",
-      "gridPos": {
-        "x": 0,
-        "y": 0,
-        "w": 24,
-        "h": 9
-      },
+      "gridPos": { "x": 0, "y": 16, "w": 24, "h": 6 },
       "description": "",
       "options": {
         "mode": "markdown",
-        "content": "### Observabilidad de Raíz Viva\n\n- **[Backend · Logs y errores](/d/raiz-viva-backend-logs):** códigos HTTP, errores y resultados transaccionales.\n- **[Backend · Rendimiento](/d/raiz-viva-backend-performance):** latencia, solicitudes por segundo y perfiles de tiempo de pared y heap.\n- **[Frontend · Embudo y RUM](/d/raiz-viva-frontend-funnel):** sesiones por etapa, resultados de checkout, errores del navegador y Web Vitals.\n- **[Infraestructura y alertas](/d/raiz-viva-infrastructure):** capacidad del VPS, cargas de k3s, disco de PostgreSQL y alertas.\n\nLos paneles vacíos pueden indicar ausencia de tráfico o muestras en el periodo seleccionado."
-      },
-      "id": 1
+        "content": "### Navegación de observabilidad · Raíz Viva\n\n- **[01 · Negocio y pagos](/d/raiz-viva-business):** checkouts aprobados/rechazados, conflictos de stock 409, volumen COP y webhooks.\n- **[02 · Experiencia del usuario](/d/raiz-viva-frontend-funnel):** sesiones por interacción, **eventos recientes en vivo**, Web Vitals y salud de Faro.\n- **[03 · API y rendimiento](/d/raiz-viva-backend-performance):** percentiles p50/p95/p99, mapa de calor y latencia por endpoint.\n- **[04 · Infraestructura y BD](/d/raiz-viva-infrastructure):** CPU/RAM de OCI y pods, conexiones PostgreSQL, disco y alertas.\n- **[05 · Despliegues y GitOps](/d/raiz-viva-gitops):** sincronización de Argo CD, salud de aplicaciones y disponibilidad de réplicas.\n- **[06 · Diagnóstico técnico](/d/raiz-viva-backend-logs):** logs estructurados sanitizados (`direccion: cll*****`) y perfiles Pyroscope."
+      }
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "uid": "raiz-viva-frontend-funnel",
-  "title": "Raíz Viva · Frontend · Embudo y RUM",
+  "title": "Raíz Viva · 02 · Experiencia del usuario",
   "description": "Embudo por etapa y experiencia real de navegación (Grafana Faro → Alloy → Loki).",
   "tags": [
     "raiz-viva",
@@ -17,7 +17,7 @@
   },
   "links": [
     {
-      "title": "Inicio",
+      "title": "00 · Estado general",
       "url": "/d/raiz-viva-overview",
       "type": "link",
       "includeVars": false,
@@ -25,15 +25,15 @@
       "targetBlank": false
     },
     {
-      "title": "Backend · Logs y errores",
-      "url": "/d/raiz-viva-backend-logs",
+      "title": "01 · Negocio y pagos",
+      "url": "/d/raiz-viva-business",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
       "targetBlank": false
     },
     {
-      "title": "Backend · Rendimiento",
+      "title": "03 · API y rendimiento",
       "url": "/d/raiz-viva-backend-performance",
       "type": "link",
       "includeVars": false,
@@ -41,8 +41,24 @@
       "targetBlank": false
     },
     {
-      "title": "Infraestructura y alertas",
+      "title": "04 · Infraestructura y BD",
       "url": "/d/raiz-viva-infrastructure",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "05 · Despliegues y GitOps",
+      "url": "/d/raiz-viva-gitops",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "06 · Diagnóstico técnico",
+      "url": "/d/raiz-viva-backend-logs",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -134,7 +150,8 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "short",
+          "noValue": "Sin datos en el periodo"
         },
         "overrides": [
           {
@@ -498,6 +515,112 @@
         }
       },
       "id": 6
+    },
+    {
+      "id": 7,
+      "title": "Salud del colector Faro (Alloy)",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 6,
+        "h": 7
+      },
+      "description": "Disponibilidad del servicio Alloy que recibe eventos Faro en /collect.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(up{job=\"alloy\"}) or vector(0)",
+          "legendFormat": "Alloy / Faro",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "textMode": "value",
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "Alloy / Faro",
+          "noValue": "Sin datos",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Caído",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Operativo",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "title": "Eventos recientes del navegador (sin datos personales)",
+      "type": "logs",
+      "gridPos": {
+        "x": 6,
+        "y": 25,
+        "w": 18,
+        "h": 7
+      },
+      "description": "Interacciones recientes enviadas por Faro (cart_item_added, product_viewed, checkout_opened, checkout_outcome) sin PII.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{kind=\"event\"} | logfmt | __error__=\"\" | app_name=\"raiz-viva-frontend\"",
+          "legendFormat": "Evento Faro",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          }
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending"
+      }
     }
   ]
 }

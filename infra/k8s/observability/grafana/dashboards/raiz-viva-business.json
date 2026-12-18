@@ -1,0 +1,110 @@
+{
+  "uid": "raiz-viva-business",
+  "title": "Raíz Viva · 01 · Negocio y pagos",
+  "description": "Métricas de checkout, volumen aprobado en COP, conflictos de stock y webhooks provenientes del backend (fuente de verdad).",
+  "tags": ["raiz-viva", "business", "payments"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "links": [
+    { "title": "00 · Estado general", "url": "/d/raiz-viva-overview", "type": "link", "includeVars": false, "keepTime": true, "targetBlank": false },
+    { "title": "02 · Experiencia del usuario", "url": "/d/raiz-viva-frontend-funnel", "type": "link", "includeVars": false, "keepTime": true, "targetBlank": false },
+    { "title": "03 · API y rendimiento", "url": "/d/raiz-viva-backend-performance", "type": "link", "includeVars": false, "keepTime": true, "targetBlank": false },
+    { "title": "04 · Infraestructura y BD", "url": "/d/raiz-viva-infrastructure", "type": "link", "includeVars": false, "keepTime": true, "targetBlank": false },
+    { "title": "05 · Despliegues y GitOps", "url": "/d/raiz-viva-gitops", "type": "link", "includeVars": false, "keepTime": true, "targetBlank": false },
+    { "title": "06 · Diagnóstico técnico", "url": "/d/raiz-viva-backend-logs", "type": "link", "includeVars": false, "keepTime": true, "targetBlank": false }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Pagos aprobados",
+      "type": "stat",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "description": "Transacciones de checkout completadas en estado APPROVED.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "round(sum(increase(raiz_checkout_attempts_total{status=\"APPROVED\"}[$__range]))) or vector(0)", "legendFormat": "Aprobados", "instant": true, "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "options": { "textMode": "value", "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": { "defaults": { "displayName": "Aprobados", "noValue": "0", "decimals": 0, "color": { "mode": "fixed", "fixedColor": "green" } }, "overrides": [] }
+    },
+    {
+      "id": 2,
+      "title": "Rechazos y errores de pago",
+      "type": "stat",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "description": "Intentos de checkout en estado DECLINED o ERROR.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "round(sum(increase(raiz_checkout_attempts_total{status=~\"DECLINED|ERROR\"}[$__range]))) or vector(0)", "legendFormat": "Rechazados / Error", "instant": true, "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "options": { "textMode": "value", "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": { "defaults": { "displayName": "Rechazados / Error", "noValue": "0", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "id": 3,
+      "title": "Conflictos de inventario (409)",
+      "type": "stat",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "description": "Intentos protegidos por liquidación atómica cuando el stock ya no estaba disponible.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "round(sum(increase(raiz_checkout_attempts_total{status=\"CONFLICT\"}[$__range]))) or vector(0)", "legendFormat": "Conflictos 409", "instant": true, "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "options": { "textMode": "value", "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": { "defaults": { "displayName": "Conflictos 409", "noValue": "0", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "id": 4,
+      "title": "Volumen aprobado (COP)",
+      "type": "stat",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "description": "Monto acumulado de checkouts aprobados en pesos colombianos.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "round(sum(increase(raiz_checkout_revenue_cop_total[$__range]))) or vector(0)", "legendFormat": "Volumen COP", "instant": true, "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "options": { "textMode": "value", "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": { "defaults": { "displayName": "Volumen COP", "unit": "short", "noValue": "0", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "id": 5,
+      "title": "Intentos de checkout por resultado",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 4, "w": 14, "h": 8 },
+      "description": "Conteo por intervalo de intentos de checkout clasificados por estado final.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum by (status) (increase(raiz_checkout_attempts_total[5m]))", "legendFormat": "{{status}}", "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "fieldConfig": { "defaults": { "noValue": "Sin checkouts en el periodo", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "id": 6,
+      "title": "Webhooks de pasarela por resultado",
+      "type": "timeseries",
+      "gridPos": { "x": 14, "y": 4, "w": 10, "h": 8 },
+      "description": "Eventos asíncronos recibidos en /api/v1/payments/events.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum by (outcome) (increase(raiz_payment_webhooks_total[5m]))", "legendFormat": "{{outcome}}", "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ],
+      "fieldConfig": { "defaults": { "noValue": "Sin webhooks en el periodo", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "id": 7,
+      "title": "Eventos recientes de checkout (sanitizados, sin PII)",
+      "type": "logs",
+      "gridPos": { "x": 0, "y": 12, "w": 24, "h": 8 },
+      "description": "Registro estructurado del backend sin datos personales ni identificadores de pago (direccion: cll*****).",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        { "refId": "A", "expr": "{service=\"raiz-viva-backend\"} | json | event=\"checkout.transaction\"", "legendFormat": "Checkout", "queryType": "range", "datasource": { "type": "loki", "uid": "loki" } }
+      ],
+      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "prettifyLogMessage": true }
+    }
+  ]
+}
