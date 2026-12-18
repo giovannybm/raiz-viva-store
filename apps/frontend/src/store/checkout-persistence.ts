@@ -3,6 +3,7 @@ import type { CardBrand } from '@/lib/card-validation';
 import { generateUuidV4, isValidUuidV4 } from '@/lib/uuid';
 
 export const CHECKOUT_STORAGE_KEY = 'raiz_viva_checkout_v1' as const;
+export const CHECKOUT_DRAFT_TTL_MS = 30 * 60 * 1000;
 
 export type PersistedCheckoutStep = 1 | 2 | 3;
 
@@ -102,16 +103,25 @@ function buildAllowlistedDraft(input: Record<string, unknown>): PersistedCheckou
 }
 
 /**
- * Reads non-sensitive checkout progress from localStorage (raiz_viva_checkout_v1).
+ * Reads non-sensitive checkout progress from sessionStorage (raiz_viva_checkout_v1)
+ * with a 30-minute TTL, scrubbing any legacy localStorage copy.
  * Strictly allowlists the 7 safe fields and strips any injected or tampered properties.
- * Falls back safely to null on malformed JSON or unavailable storage.
+ * Falls back safely to null on malformed JSON, expired TTL, or unavailable storage.
  */
-export function loadPersistedCheckout(): PersistedCheckoutDraft | null {
+export function loadPersistedCheckout(now: number = Date.now()): PersistedCheckoutDraft | null {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) {
+    if (typeof window === 'undefined') {
       return null;
     }
-    const raw = window.localStorage.getItem(CHECKOUT_STORAGE_KEY);
+    try {
+      window.localStorage?.removeItem(CHECKOUT_STORAGE_KEY);
+    } catch {
+      // Ignore legacy localStorage access errors
+    }
+    if (!window.sessionStorage) {
+      return null;
+    }
+    const raw = window.sessionStorage.getItem(CHECKOUT_STORAGE_KEY);
     if (!raw) {
       return null;
     }
@@ -119,23 +129,39 @@ export function loadPersistedCheckout(): PersistedCheckoutDraft | null {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return null;
     }
-    return buildAllowlistedDraft(parsed as Record<string, unknown>);
+    const record = parsed as Record<string, unknown>;
+    if (
+      typeof record.savedAt === 'number' &&
+      Number.isFinite(record.savedAt) &&
+      now - record.savedAt > CHECKOUT_DRAFT_TTL_MS
+    ) {
+      window.sessionStorage.removeItem(CHECKOUT_STORAGE_KEY);
+      return null;
+    }
+    return buildAllowlistedDraft(record);
   } catch {
     return null;
   }
 }
 
 /**
- * Persists strictly allowlisted non-sensitive checkout progress to localStorage.
+ * Persists strictly allowlisted non-sensitive checkout progress to sessionStorage
+ * with a savedAt timestamp for 30-minute expiration.
  * Raw PAN, CVC, expiry, cardHolder, cardToken, and acceptance tokens are never written.
  */
-export function savePersistedCheckout(draft: PersistedCheckoutDraft): void {
+export function savePersistedCheckout(
+  draft: PersistedCheckoutDraft,
+  now: number = Date.now(),
+): void {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) {
+    if (typeof window === 'undefined' || !window.sessionStorage) {
       return;
     }
     const safeDraft = buildAllowlistedDraft(draft as unknown as Record<string, unknown>);
-    window.localStorage.setItem(CHECKOUT_STORAGE_KEY, JSON.stringify(safeDraft));
+    window.sessionStorage.setItem(
+      CHECKOUT_STORAGE_KEY,
+      JSON.stringify({ ...safeDraft, savedAt: now }),
+    );
   } catch {
     // Ignore storage quota or private-mode security errors
   }
@@ -143,10 +169,15 @@ export function savePersistedCheckout(draft: PersistedCheckoutDraft): void {
 
 export function clearPersistedCheckout(): void {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) {
+    if (typeof window === 'undefined') {
       return;
     }
-    window.localStorage.removeItem(CHECKOUT_STORAGE_KEY);
+    try {
+      window.localStorage?.removeItem(CHECKOUT_STORAGE_KEY);
+    } catch {
+      // Ignore legacy localStorage errors
+    }
+    window.sessionStorage?.removeItem(CHECKOUT_STORAGE_KEY);
   } catch {
     // Ignore storage security errors
   }

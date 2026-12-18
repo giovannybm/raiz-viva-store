@@ -76,6 +76,7 @@ const SAMPLE_RESULT: CheckoutResultDto = {
 describe('checkout-persistence (PCI allowlist)', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
   });
 
   it('strips injected sensitive card fields on savePersistedCheckout', () => {
@@ -113,7 +114,8 @@ describe('checkout-persistence (PCI allowlist)', () => {
 
     savePersistedCheckout(poisoned);
 
-    const raw = window.localStorage.getItem(CHECKOUT_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(CHECKOUT_STORAGE_KEY);
+    expect(window.localStorage.getItem(CHECKOUT_STORAGE_KEY)).toBeNull();
     expect(raw).not.toBeNull();
     expect(raw).not.toContain('4242424242424242');
     expect(raw).not.toContain('cardNumber');
@@ -132,15 +134,39 @@ describe('checkout-persistence (PCI allowlist)', () => {
       'idempotencyKey',
       'installments',
       'maskedCard',
+      'savedAt',
       'step',
     ]);
   });
 
+  it('expires drafts older than 30 minutes and scrubs legacy localStorage copy', () => {
+    const baseTime = 1_700_000_000_000;
+    window.localStorage.setItem(CHECKOUT_STORAGE_KEY, JSON.stringify({ step: 2 }));
+    savePersistedCheckout(
+      {
+        step: 2,
+        customer: { fullName: 'Ana', email: 'ana@example.com', phone: '3001234567' },
+        delivery: { address: 'Calle 1', city: 'Bogotá', department: 'Bogotá D.C.' },
+        installments: 1,
+        maskedCard: null,
+        idempotencyKey: VALID_UUID_A,
+        activeTransactionId: null,
+      },
+      baseTime,
+    );
+
+    expect(loadPersistedCheckout(baseTime + 5 * 60 * 1000)).not.toBeNull();
+    expect(window.localStorage.getItem(CHECKOUT_STORAGE_KEY)).toBeNull();
+
+    expect(loadPersistedCheckout(baseTime + 31 * 60 * 1000)).toBeNull();
+    expect(window.sessionStorage.getItem(CHECKOUT_STORAGE_KEY)).toBeNull();
+  });
+
   it('strips unknown/sensitive properties on loadPersistedCheckout and handles malformed JSON', () => {
-    window.localStorage.setItem(CHECKOUT_STORAGE_KEY, '{not-valid-json');
+    window.sessionStorage.setItem(CHECKOUT_STORAGE_KEY, '{not-valid-json');
     expect(loadPersistedCheckout()).toBeNull();
 
-    window.localStorage.setItem(
+    window.sessionStorage.setItem(
       CHECKOUT_STORAGE_KEY,
       JSON.stringify({
         step: 2,
@@ -176,15 +202,15 @@ describe('checkout-persistence (PCI allowlist)', () => {
     expect(loaded).not.toHaveProperty('cardToken');
 
     clearPersistedCheckout();
-    expect(window.localStorage.getItem(CHECKOUT_STORAGE_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem(CHECKOUT_STORAGE_KEY)).toBeNull();
   });
 
   it('sanitizes invalid step, installments clamping (0, 99, NaN), invalid maskedCard, and non-object JSON', () => {
-    window.localStorage.setItem(CHECKOUT_STORAGE_KEY, JSON.stringify(['not-an-object']));
+    window.sessionStorage.setItem(CHECKOUT_STORAGE_KEY, JSON.stringify(['not-an-object']));
     expect(loadPersistedCheckout()).toBeNull();
 
     // Invalid step (99), installments = 0, invalid brand
-    window.localStorage.setItem(
+    window.sessionStorage.setItem(
       CHECKOUT_STORAGE_KEY,
       JSON.stringify({
         step: 99,
@@ -210,7 +236,7 @@ describe('checkout-persistence (PCI allowlist)', () => {
     expect(isValidUuidV4(first?.idempotencyKey ?? '')).toBe(true);
 
     // Non-numeric installments (NaN -> serialized as null) and invalid last4
-    window.localStorage.setItem(
+    window.sessionStorage.setItem(
       CHECKOUT_STORAGE_KEY,
       JSON.stringify({
         step: 'invalid',
@@ -266,6 +292,7 @@ describe('checkout-persistence (PCI allowlist)', () => {
 describe('checkoutSlice and store hydration', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
   });
 
   it('hydrates isOpen=true and step=3 when persisted activeTransactionId is a valid UUID v4', () => {
@@ -390,12 +417,12 @@ describe('checkoutSlice and store hydration', () => {
     store.dispatch(setActiveTransactionId(VALID_UUID_B));
     store.dispatch(setLastCheckoutResult(SAMPLE_RESULT));
 
-    expect(window.localStorage.getItem(CHECKOUT_STORAGE_KEY)).not.toBeNull();
+    expect(window.sessionStorage.getItem(CHECKOUT_STORAGE_KEY)).not.toBeNull();
 
     // Keep APPROVED receipt visible at Step 3 while wiping persisted storage
     store.dispatch(clearCheckout({ keepOpenAtStep3: true }));
 
-    expect(window.localStorage.getItem(CHECKOUT_STORAGE_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem(CHECKOUT_STORAGE_KEY)).toBeNull();
     expect(selectIsCheckoutOpen(store.getState())).toBe(true);
     expect(selectCheckoutStep(store.getState())).toBe(3);
     expect(selectLastCheckoutResult(store.getState())).toEqual(SAMPLE_RESULT);
