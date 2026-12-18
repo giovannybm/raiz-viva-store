@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router';
 import { ArrowLeft, Lock, ShoppingBag, X } from 'lucide-react';
 import {
   TransactionStatus,
-  type AcceptanceTokensDto,
   type CheckoutResultDto,
   type CreateCheckoutRequestDto,
   type CustomerInputDto,
@@ -11,10 +10,10 @@ import {
 } from '@raiz-viva/shared';
 import {
   extractCompensationPending,
-  getAcceptanceTokens,
   getTransactionStatus,
   submitCheckout,
 } from '@/api/checkout.api';
+import { useAcceptanceTokens } from '@/components/checkout/useAcceptanceTokens';
 import {
   CardTokenizationError,
   tokenizeCard,
@@ -75,18 +74,6 @@ const EMPTY_CARD_FORM: EphemeralCardFormState = {
   cvc: '',
 };
 
-interface AcceptanceLoadState {
-  status: 'idle' | 'loading' | 'succeeded' | 'failed';
-  tokens: AcceptanceTokensDto | null;
-  error: string | null;
-}
-
-const INITIAL_ACCEPTANCE_STATE: AcceptanceLoadState = {
-  status: 'idle',
-  tokens: null,
-  error: null,
-};
-
 interface PendingSubmissionRecord {
   idempotencyKey: string;
   payload: CreateCheckoutRequestDto;
@@ -116,8 +103,8 @@ export function CheckoutModal() {
     useState<EphemeralCardFormState>(EMPTY_CARD_FORM);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [acceptedPersonalData, setAcceptedPersonalData] = useState(false);
-  const [acceptanceState, setAcceptanceState] = useState<AcceptanceLoadState>(
-    INITIAL_ACCEPTANCE_STATE,
+  const { acceptanceState, loadAcceptanceTokens } = useAcceptanceTokens(
+    isOpen && step === 1,
   );
   const [outcomeView, setOutcomeView] =
     useState<CheckoutOutcomeViewState | null>(null);
@@ -155,34 +142,6 @@ export function CheckoutModal() {
       dispatch(rotateIdempotencyKey());
     }
   }, [dispatch]);
-
-  const loadAcceptanceTokens = useCallback(async () => {
-    setAcceptanceState({ status: 'loading', tokens: null, error: null });
-    try {
-      const tokens = await getAcceptanceTokens();
-      if (!mountedRef.current) {
-        return;
-      }
-      setAcceptanceState({ status: 'succeeded', tokens, error: null });
-    } catch {
-      if (!mountedRef.current) {
-        return;
-      }
-      setAcceptanceState({
-        status: 'failed',
-        tokens: null,
-        error:
-          'No pudimos cargar los términos legales en este momento. Intenta nuevamente.',
-      });
-    }
-  }, []);
-
-  // Lazy-fetch Habeas Data acceptance tokens when Step 1 opens
-  useEffect(() => {
-    if (isOpen && step === 1 && acceptanceState.status === 'idle') {
-      void loadAcceptanceTokens();
-    }
-  }, [isOpen, step, acceptanceState.status, loadAcceptanceTokens]);
 
   const applyCheckoutResult = useCallback(
     (result: CheckoutResultDto) => {
