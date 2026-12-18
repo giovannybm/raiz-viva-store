@@ -23,6 +23,18 @@ describe('Health & API Bootstrap (e2e)', () => {
     }
   });
 
+  it('GET /api/v1/health/live returns 200 for process liveness without querying DB', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/health/live')
+      .expect(200);
+
+    expect(res.body).toEqual({
+      status: 'ok',
+      timestamp: expect.any(String),
+    });
+    expect(Number.isNaN(Date.parse(res.body.timestamp))).toBe(false);
+  });
+
   it('GET /api/v1/health returns 200 with live PostgreSQL connectivity and Helmet OWASP headers', async () => {
     const res = await request(app.getHttpServer())
       .get('/api/v1/health')
