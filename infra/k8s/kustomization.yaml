@@ -13,6 +13,6 @@ resources:
 
 images:
   - name: ghcr.io/giovannybm/raiz-viva-store-backend
-    newTag: latest
+    newTag: sha-789d0e3
   - name: ghcr.io/giovannybm/raiz-viva-store-frontend
-    newTag: latest
+    newTag: sha-789d0e3
