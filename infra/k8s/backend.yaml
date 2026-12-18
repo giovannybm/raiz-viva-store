@@ -103,6 +103,12 @@ spec:
               value: "3000"
             - name: FRONTEND_URL
               value: https://raizviva.giobadillo.dev
+            - name: PYROSCOPE_SERVER_ADDRESS
+              value: http://pyroscope.raiz-viva.svc.cluster.local:4040
+            - name: PYROSCOPE_APP_NAME
+              value: raiz-viva-backend
+            - name: LOKI_PUSH_URL
+              value: http://loki.raiz-viva.svc.cluster.local:3100/loki/api/v1/push
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

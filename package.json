@@ -13,7 +13,9 @@
     "db:up": "(docker compose version >/dev/null 2>&1 && docker compose up -d) || docker-compose up -d",
     "db:migrate": "pnpm --filter @raiz-viva/backend exec prisma migrate dev",
     "db:seed": "pnpm --filter @raiz-viva/backend exec prisma db seed",
-    "db:reset": "pnpm --filter @raiz-viva/backend exec prisma migrate reset --force && pnpm db:seed"
+    "db:reset": "pnpm --filter @raiz-viva/backend exec prisma migrate reset --force && pnpm db:seed",
+    "obs:up": "docker compose -f docker-compose.observability.yml up -d",
+    "obs:down": "docker compose -f docker-compose.observability.yml down"
   },
   "devDependencies": {
     "cloudflared": "0.9.0",

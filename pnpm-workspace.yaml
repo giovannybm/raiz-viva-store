@@ -49,3 +49,5 @@ minimumReleaseAgeExclude:
   - "cloudflared@0.9.0"
   - radix-ui@1.9.0
   - react-router@8.5.5
+  - "@grafana/faro-core@2.18.0"
+  - "@grafana/faro-web-sdk@2.18.0"

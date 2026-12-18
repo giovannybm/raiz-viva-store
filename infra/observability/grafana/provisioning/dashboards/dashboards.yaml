@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: raiz-viva
+    orgId: 1
+    folder: Raíz Viva
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

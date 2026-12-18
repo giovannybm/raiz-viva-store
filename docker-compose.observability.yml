@@ -1,0 +1,51 @@
+services:
+  loki:
+    image: grafana/loki:3.4.2
+    container_name: raiz_viva_loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+
+  pyroscope:
+    image: grafana/pyroscope:1.12.1
+    container_name: raiz_viva_pyroscope
+    restart: unless-stopped
+    ports:
+      - "4040:4040"
+
+  alloy:
+    image: grafana/alloy:v1.7.5
+    container_name: raiz_viva_alloy
+    restart: unless-stopped
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - /etc/alloy/config.alloy
+    environment:
+      LOKI_PUSH_URL: ${LOKI_PUSH_URL:-http://loki:3100/loki/api/v1/push}
+    ports:
+      - "12347:12347"
+    volumes:
+      - ./infra/observability/alloy-config.alloy:/etc/alloy/config.alloy:ro
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    container_name: raiz_viva_grafana
+    restart: unless-stopped
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_DEFAULT_THEME: light
+    ports:
+      - "3001:3000"
+    volumes:
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - loki
+      - pyroscope

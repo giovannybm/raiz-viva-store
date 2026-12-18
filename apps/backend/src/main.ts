@@ -5,6 +5,8 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { DomainExceptionFilter } from './infrastructure/http/filters/domain-exception.filter';
+import { initPyroscope } from './infrastructure/observability/pyroscope';
+import { RequestLoggingInterceptor } from './infrastructure/observability/structured-logger';
 
 export function configureApp(app: INestApplication): void {
   app.use(
@@ -36,6 +38,7 @@ export function configureApp(app: INestApplication): void {
   );
 
   app.useGlobalFilters(new DomainExceptionFilter());
+  app.useGlobalInterceptors(new RequestLoggingInterceptor());
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Raíz Viva — Tienda Naturista API')
@@ -53,6 +56,7 @@ export function configureApp(app: INestApplication): void {
 }
 
 async function bootstrap(): Promise<void> {
+  initPyroscope();
   const app = await NestFactory.create(AppModule);
   configureApp(app);
   const port = Number(process.env.PORT ?? 3000);

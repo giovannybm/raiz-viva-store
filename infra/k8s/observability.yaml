@@ -1,0 +1,332 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alloy-config
+  namespace: raiz-viva
+data:
+  config.alloy: |
+    faro.receiver "raiz_viva" {
+      server {
+        listen_address           = "0.0.0.0"
+        listen_port              = 12347
+        cors_allowed_origins     = ["https://raizviva.giobadillo.dev", "http://localhost:5173"]
+        max_allowed_payload_size = "5MiB"
+      }
+      output {
+        logs = [loki.write.local.receiver]
+      }
+    }
+
+    loki.write "local" {
+      endpoint {
+        url = "http://loki.raiz-viva.svc.cluster.local:3100/loki/api/v1/push"
+      }
+    }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-provisioning
+  namespace: raiz-viva
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Loki
+        uid: loki
+        type: loki
+        access: proxy
+        url: http://loki.raiz-viva.svc.cluster.local:3100
+        isDefault: true
+        editable: false
+      - name: Pyroscope
+        uid: pyroscope
+        type: grafana-pyroscope-datasource
+        access: proxy
+        url: http://pyroscope.raiz-viva.svc.cluster.local:4040
+        editable: false
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: raiz-viva
+        orgId: 1
+        folder: Raíz Viva
+        type: file
+        disableDeletion: false
+        editable: true
+        options:
+          path: /var/lib/grafana/dashboards
+  raiz-viva-overview.json: |
+    {
+      "uid": "raiz-viva-overview",
+      "title": "Raíz Viva — Observability Overview",
+      "tags": ["raiz-viva", "loki", "faro", "pyroscope"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "30s",
+      "panels": [
+        {
+          "id": 1,
+          "type": "logs",
+          "title": "Frontend RUM Events & Errors (Grafana Faro -> Loki)",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
+          "targets": [{ "expr": "{app=\"raiz-viva-frontend\"}", "refId": "A" }],
+          "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending" }
+        },
+        {
+          "id": 2,
+          "type": "logs",
+          "title": "Backend Transactional & Error Logs (PCI-Safe JSON -> Loki)",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "gridPos": { "h": 9, "w": 12, "x": 12, "y": 0 },
+          "targets": [{ "expr": "{service=\"raiz-viva-backend\"}", "refId": "A" }],
+          "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending" }
+        },
+        {
+          "id": 3,
+          "type": "flamegraph",
+          "title": "Backend Continuous CPU Profile (Pyroscope)",
+          "datasource": { "type": "grafana-pyroscope-datasource", "uid": "pyroscope" },
+          "gridPos": { "h": 11, "w": 24, "x": 0, "y": 9 },
+          "targets": [
+            {
+              "profileTypeId": "process_cpu:cpu:nanoseconds:cpu:nanoseconds",
+              "labelSelector": "{service_name=\"raiz-viva-backend\"}",
+              "queryType": "profile",
+              "refId": "A"
+            }
+          ]
+        }
+      ]
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: loki
+  namespace: raiz-viva
+spec:
+  selector:
+    app.kubernetes.io/name: loki
+  ports:
+    - name: http
+      port: 3100
+      targetPort: 3100
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loki
+  namespace: raiz-viva
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: loki
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: loki
+    spec:
+      containers:
+        - name: loki
+          image: grafana/loki:3.4.2
+          args: ["-config.file=/etc/loki/local-config.yaml"]
+          ports:
+            - containerPort: 3100
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 384Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pyroscope
+  namespace: raiz-viva
+spec:
+  selector:
+    app.kubernetes.io/name: pyroscope
+  ports:
+    - name: http
+      port: 4040
+      targetPort: 4040
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pyroscope
+  namespace: raiz-viva
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pyroscope
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pyroscope
+    spec:
+      containers:
+        - name: pyroscope
+          image: grafana/pyroscope:1.12.1
+          ports:
+            - containerPort: 4040
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 384Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alloy
+  namespace: raiz-viva
+spec:
+  selector:
+    app.kubernetes.io/name: alloy
+  ports:
+    - name: faro
+      port: 12347
+      targetPort: 12347
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alloy
+  namespace: raiz-viva
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alloy
+    spec:
+      containers:
+        - name: alloy
+          image: grafana/alloy:v1.7.5
+          args:
+            - run
+            - --server.http.listen-addr=0.0.0.0:12345
+            - /etc/alloy/config.alloy
+          ports:
+            - containerPort: 12347
+              name: faro
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alloy
+      volumes:
+        - name: config
+          configMap:
+            name: alloy-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: raiz-viva
+spec:
+  selector:
+    app.kubernetes.io/name: grafana
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: raiz-viva
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: grafana
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:11.6.0
+          ports:
+            - containerPort: 3000
+              name: http
+          env:
+            - name: GF_SERVER_ROOT_URL
+              value: https://grafana.giobadillo.dev
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: "true"
+            - name: GF_AUTH_ANONYMOUS_ORG_ROLE
+              value: Viewer
+            - name: GF_USERS_DEFAULT_THEME
+              value: light
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              cpu: 300m
+              memory: 512Mi
+          volumeMounts:
+            - name: provisioning
+              mountPath: /etc/grafana/provisioning/datasources/datasources.yaml
+              subPath: datasources.yaml
+            - name: provisioning
+              mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml
+              subPath: dashboards.yaml
+            - name: provisioning
+              mountPath: /var/lib/grafana/dashboards/raiz-viva-overview.json
+              subPath: raiz-viva-overview.json
+      volumes:
+        - name: provisioning
+          configMap:
+            name: grafana-provisioning
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: raiz-viva-grafana
+  namespace: raiz-viva
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: grafana.giobadillo.dev
+      http:
+        paths:
+          - path: /collect
+            pathType: Prefix
+            backend:
+              service:
+                name: alloy
+                port:
+                  number: 12347
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: grafana
+                port:
+                  number: 3000

@@ -11,6 +11,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@grafana/faro-web-sdk": "2.18.0",
     "@raiz-viva/shared": "workspace:*",
     "@reduxjs/toolkit": "2.16.0",
     "@tailwindcss/vite": "4.3.5",

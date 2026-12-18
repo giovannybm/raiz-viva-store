@@ -10,6 +10,7 @@ resources:
   - frontend.yaml
   - traefik-middlewares.yaml
   - ingress.yaml
+  - observability.yaml
 
 images:
   - name: ghcr.io/giovannybm/raiz-viva-store-backend

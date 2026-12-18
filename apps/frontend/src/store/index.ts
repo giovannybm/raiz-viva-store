@@ -3,6 +3,7 @@ import {
   createListenerMiddleware,
   isAnyOf,
 } from '@reduxjs/toolkit';
+import { trackProductEvent } from '@/lib/observability';
 import {
   loadPersistedCart,
   savePersistedCart,
@@ -88,6 +89,40 @@ export function createAppStore(
     actionCreator: clearCheckout,
     effect: () => {
       clearPersistedCheckout();
+    },
+  });
+
+  listenerMiddleware.startListening({
+    actionCreator: addToCart,
+    effect: (action) => {
+      trackProductEvent('cart_item_added', {
+        productId: action.payload.productId,
+        quantity: action.payload.quantity,
+      });
+    },
+  });
+
+  listenerMiddleware.startListening({
+    actionCreator: removeFromCart,
+    effect: (action) => {
+      trackProductEvent('cart_item_removed', { productId: action.payload });
+    },
+  });
+
+  listenerMiddleware.startListening({
+    actionCreator: updateQuantity,
+    effect: (action) => {
+      trackProductEvent('cart_quantity_updated', {
+        productId: action.payload.productId,
+        quantity: action.payload.quantity,
+      });
+    },
+  });
+
+  listenerMiddleware.startListening({
+    actionCreator: setCheckoutStep,
+    effect: (action) => {
+      trackProductEvent('checkout_step_completed', { step: action.payload });
     },
   });
 
