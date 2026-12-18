@@ -14,8 +14,8 @@ resources:
 
 images:
   - name: ghcr.io/giovannybm/raiz-viva-store-backend
-    newTag: sha-0fe655a
-    digest: sha256:edfb1bfe3fde1718c53c2a8b89861bbe2700ce60121c5dbc6fcbf4d97e372552
+    newTag: sha-afff298
+    digest: sha256:756a67eeb01a3749ce0e4b4dd822d5487973f31d83faa6a9dfe1f72514ad0069
   - name: ghcr.io/giovannybm/raiz-viva-store-frontend
     newTag: sha-0fe655a
     digest: sha256:a8ceb67f15daef82812863bf6b0d69590dad6a06599832a9cc820bc077f7be7a
