@@ -32,7 +32,9 @@ ENV VITE_FARO_COLLECTOR_URL=$VITE_FARO_COLLECTOR_URL
 RUN pnpm --filter @raiz-viva/shared build
 RUN pnpm --filter @raiz-viva/frontend build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runner
+FROM nginxinc/nginx-unprivileged:1.31-alpine3.24 AS runner
+ARG APP_VERSION=dev
+LABEL org.opencontainers.image.revision="$APP_VERSION"
 COPY --chown=nginx:nginx apps/frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder --chown=nginx:nginx /app/apps/frontend/dist /usr/share/nginx/html
 

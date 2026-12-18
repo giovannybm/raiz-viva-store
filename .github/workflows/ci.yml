@@ -14,8 +14,74 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect Changed Components
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      prometheus: ${{ steps.filter.outputs.prometheus }}
+      terraform: ${{ steps.filter.outputs.terraform }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute changed component flags
+        id: filter
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+            CHANGED=$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")
+          elif git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
+            CHANGED=$(git diff --name-only HEAD^1 HEAD)
+          elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            CHANGED=$(git diff --name-only HEAD~1 HEAD)
+          else
+            CHANGED="apps/backend/ apps/frontend/ infra/k8s/prometheus/ infra/terraform/"
+          fi
+
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          has_match() {
+            echo "$CHANGED" | grep -Eq "$1"
+          }
+
+          SHARED_RE='^(packages/shared/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.base\.json$|\.github/workflows/ci\.yml$)'
+          BACKEND_RE='^(apps/backend/)'
+          FRONTEND_RE='^(apps/frontend/)'
+          PROM_RE='^(infra/k8s/prometheus/|\.github/workflows/ci\.yml$)'
+          TF_RE='^(infra/terraform/|\.github/workflows/ci\.yml$)'
+
+          BACKEND=false
+          FRONTEND=false
+          PROMETHEUS=false
+          TERRAFORM=false
+
+          if has_match "$SHARED_RE" || has_match "$BACKEND_RE"; then BACKEND=true; fi
+          if has_match "$SHARED_RE" || has_match "$FRONTEND_RE"; then FRONTEND=true; fi
+          if has_match "$PROM_RE"; then PROMETHEUS=true; fi
+          if has_match "$TF_RE"; then TERRAFORM=true; fi
+
+          echo "backend=$BACKEND" >> "$GITHUB_OUTPUT"
+          echo "frontend=$FRONTEND" >> "$GITHUB_OUTPUT"
+          echo "prometheus=$PROMETHEUS" >> "$GITHUB_OUTPUT"
+          echo "terraform=$TERRAFORM" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Changed Components"
+            echo "- backend: \`$BACKEND\`"
+            echo "- frontend: \`$FRONTEND\`"
+            echo "- prometheus: \`$PROMETHEUS\`"
+            echo "- terraform: \`$TERRAFORM\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   test-and-coverage:
     name: Build, Tests (>80% Coverage) & Hygiene
+    needs: [changes]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -43,28 +109,45 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
+        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
         with:
           version: 12.18.0
 
       - uses: actions/setup-node@v4
         with:
           node-version: "26"
-          cache: pnpm
+          cache: ${{ (needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true') && 'pnpm' || '' }}
 
       - name: Install workspace dependencies
+        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
         run: pnpm install --frozen-lockfile
 
+      - name: Build shared workspace package
+        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
+        run: pnpm --filter @raiz-viva/shared build
+
       - name: Generate Prisma client, migrate & seed
+        if: needs.changes.outputs.backend == 'true'
         run: |
           pnpm --filter @raiz-viva/backend prisma:generate
           pnpm --filter @raiz-viva/backend exec prisma migrate deploy
           pnpm --filter @raiz-viva/backend exec prisma db seed
 
-      - name: Build monorepo
-        run: pnpm build
+      - name: Build & test backend (>=80% coverage)
+        if: needs.changes.outputs.backend == 'true'
+        run: |
+          pnpm --filter @raiz-viva/backend build
+          pnpm --filter @raiz-viva/backend test:coverage
 
-      - name: Run backend & frontend coverage suites (>=80%)
-        run: pnpm test:coverage
+      - name: Build & test frontend (>=80% coverage)
+        if: needs.changes.outputs.frontend == 'true'
+        run: |
+          pnpm --filter @raiz-viva/frontend build
+          pnpm --filter @raiz-viva/frontend test:coverage
+
+      - name: Note skipped app builds
+        if: needs.changes.outputs.backend != 'true' && needs.changes.outputs.frontend != 'true'
+        run: echo "No backend or frontend application files changed; skipped Node build and Jest suites."
 
       - name: Verify Hexagonal domain purity
         run: |
@@ -86,12 +169,12 @@ jobs:
                 if (skip.has(e.name)) continue;
                 const f = path.join(p, e.name);
                 if (e.isDirectory()) walk(f);
-                else if (/\.(ts|tsx|js|mjs|cjs|json|md|yml|yaml|css|html|tf|conf)$/.test(e.name) || e.name === 'Dockerfile') {
+                else if (/\.(ts|tsx|js|mjs|cjs|json|md|yml|yaml|css|html|tf|conf|sh)$/.test(e.name) || e.name === 'Dockerfile') {
                   if (re.test(fs.readFileSync(f, 'utf8'))) hits.push(f);
                 }
               }
             }
-            for (const t of ['README.md', 'apps', 'packages', 'infra', '.github']) {
+            for (const t of ['README.md', 'apps', 'packages', 'infra', 'docs', 'scripts', '.github']) {
               if (!fs.existsSync(t)) continue;
               if (fs.statSync(t).isDirectory()) walk(t);
               else if (re.test(fs.readFileSync(t, 'utf8'))) hits.push(t);
@@ -105,38 +188,59 @@ jobs:
 
   observability-rules:
     name: Test Prometheus Alert Rules
+    needs: [changes]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: >-
+        if: needs.changes.outputs.prometheus == 'true'
+      - name: Run promtool unit tests
+        if: needs.changes.outputs.prometheus == 'true'
+        run: >-
           docker run --rm --entrypoint /bin/promtool
           -v "$PWD/infra/k8s/prometheus:/rules:ro" -w /rules
           prom/prometheus:v3.5.1 test rules alerts.test.yaml
+      - name: Skip Prometheus rules test when unchanged
+        if: needs.changes.outputs.prometheus != 'true'
+        run: echo "Prometheus alert rules unchanged; skipped."
 
   terraform-validate:
     name: Terraform Validate & Format Check
+    needs: [changes]
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: infra/terraform
     steps:
       - uses: actions/checkout@v4
+        if: needs.changes.outputs.terraform == 'true'
       - uses: hashicorp/setup-terraform@v3
+        if: needs.changes.outputs.terraform == 'true'
         with:
           terraform_version: "1.9.8"
-      - run: terraform fmt -check -recursive
-      - run: terraform init -backend=false
-      - run: terraform validate
+      - name: Format check & validate
+        if: needs.changes.outputs.terraform == 'true'
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+      - name: Skip Terraform validation when unchanged
+        if: needs.changes.outputs.terraform != 'true'
+        working-directory: .
+        run: echo "Terraform configuration unchanged; skipped."
 
   docker-build-and-scan:
     name: Docker Build Check & Trivy Scan
+    needs: [changes]
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
+        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
 
       - uses: docker/setup-buildx-action@v3
+        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
 
       - name: Build backend image (ARM64)
+        if: needs.changes.outputs.backend == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -144,10 +248,13 @@ jobs:
           platforms: linux/arm64
           load: true
           tags: raiz-viva-backend:ci
+          build-args: |
+            APP_VERSION=sha-${{ github.sha }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 
       - name: Build frontend image (ARM64)
+        if: needs.changes.outputs.frontend == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -156,23 +263,56 @@ jobs:
           load: true
           tags: raiz-viva-frontend:ci
           build-args: |
+            APP_VERSION=sha-${{ github.sha }}
             VITE_API_BASE_URL=/api/v1
             VITE_PAYMENT_ENV=sandbox
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
 
-      - name: Scan backend image with Trivy
+      - name: Scan backend image with Trivy (blocking on fixable CRITICAL)
+        if: needs.changes.outputs.backend == 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: raiz-viva-backend:ci
           format: table
-          severity: CRITICAL,HIGH
+          vuln-type: os,library
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Report backend HIGH vulnerabilities (visibility)
+        if: needs.changes.outputs.backend == 'true'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: raiz-viva-backend:ci
+          format: table
+          vuln-type: os,library
+          severity: HIGH
+          ignore-unfixed: true
           exit-code: "0"
 
-      - name: Scan frontend image with Trivy
+      - name: Scan frontend image with Trivy (blocking on fixable CRITICAL)
+        if: needs.changes.outputs.frontend == 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: raiz-viva-frontend:ci
           format: table
-          severity: CRITICAL,HIGH
+          vuln-type: os,library
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Report frontend HIGH vulnerabilities (visibility)
+        if: needs.changes.outputs.frontend == 'true'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: raiz-viva-frontend:ci
+          format: table
+          vuln-type: os,library
+          severity: HIGH
+          ignore-unfixed: true
           exit-code: "0"
+
+      - name: Skip Docker build and Trivy scan when unchanged
+        if: needs.changes.outputs.backend != 'true' && needs.changes.outputs.frontend != 'true'
+        run: echo "No container image inputs changed; skipped ARM64 Docker build and Trivy scan."
