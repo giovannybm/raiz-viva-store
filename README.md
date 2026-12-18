@@ -1,5 +1,12 @@
 # Raíz Viva — Tienda Naturista (`raiz-viva-store`)
 
+[![CI](https://github.com/giovannybm/raiz-viva-store/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/giovannybm/raiz-viva-store/actions/workflows/ci.yml)
+[![Deploy](https://github.com/giovannybm/raiz-viva-store/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/giovannybm/raiz-viva-store/actions/workflows/deploy.yml)
+[![Tests](https://img.shields.io/badge/tests-324%2F324%20passed-0B5D47?logo=jest&logoColor=white)](#automated-test-suite--coverage-report)
+[![Backend Coverage](https://img.shields.io/badge/backend%20coverage-95.2%25-0B5D47)](#automated-test-suite--coverage-report)
+[![Frontend Coverage](https://img.shields.io/badge/frontend%20coverage-95.1%25-0B5D47)](#automated-test-suite--coverage-report)
+[![HTTP Observatory](https://img.shields.io/badge/HTTP%20Observatory-A%2B%20(135%2F135)-0B5D47)](https://developer.mozilla.org/en-US/observatory/analyze?host=raizviva.giobadillo.dev)
+
 Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural products store (*tienda naturista*), built with **React 19 + Vite + Redux Toolkit + shadcn/ui**, **NestJS + Prisma 7 + PostgreSQL 17**, and a **Clean / Hexagonal Architecture** with Railway Oriented Programming (`Result<T, E>`).
 
 ## Live Demo
@@ -269,27 +276,27 @@ After starting, migrating, and seeding the local PostgreSQL 17 database as shown
 
 ### Backend — Jest 30, Supertest, PostgreSQL 17
 
-**24 suites · 236 tests passed**
+**25 suites · 237 tests passed**
 
 | Metric | Measured |
 |--------|---------:|
-| Statements | 95.36% |
-| Branches | 86.44% |
-| Functions | 92.34% |
-| Lines | 96.25% |
+| Statements | 95.23% |
+| Branches | 85.67% |
+| Functions | 92.50% |
+| Lines | 96.29% |
 
 Coverage excludes test files, generated Prisma code (`src/generated/**`), bootstrap (`src/main.ts`), NestJS module wiring (`*.module.ts`), and type-only files (`*.types.ts`).
 
 ### Frontend — Jest 30, jsdom, React Testing Library, V8
 
-**12 suites · 86 tests passed**
+**12 suites · 87 tests passed**
 
 | Metric | Measured |
 |--------|---------:|
-| Statements | 95.06% |
-| Branches | 88.01% |
+| Statements | 95.05% |
+| Branches | 88.09% |
 | Functions | 85.93% |
-| Lines | 95.06% |
+| Lines | 95.05% |
 
 Coverage excludes spec files and test helpers (`src/test/**`), bootstrap (`src/main.tsx`), Vite declarations (`src/vite-env.d.ts`), and copy-owned Radix wrappers (`src/components/ui/**`).
 
