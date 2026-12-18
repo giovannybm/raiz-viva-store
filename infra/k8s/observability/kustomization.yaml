@@ -27,7 +27,9 @@ configMapGenerator:
   - name: grafana-dashboards
     files:
       - grafana/dashboards/raiz-viva-overview.json
-      - grafana/dashboards/raiz-viva-backend-logs.json
-      - grafana/dashboards/raiz-viva-backend-performance.json
+      - grafana/dashboards/raiz-viva-business.json
       - grafana/dashboards/raiz-viva-frontend-funnel.json
+      - grafana/dashboards/raiz-viva-backend-performance.json
       - grafana/dashboards/raiz-viva-infrastructure.json
+      - grafana/dashboards/raiz-viva-gitops.json
+      - grafana/dashboards/raiz-viva-backend-logs.json

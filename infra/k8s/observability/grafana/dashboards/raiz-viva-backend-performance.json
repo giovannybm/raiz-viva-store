@@ -1,6 +1,6 @@
 {
   "uid": "raiz-viva-backend-performance",
-  "title": "Raíz Viva · Backend · Rendimiento",
+  "title": "Raíz Viva · 03 · API y rendimiento",
   "description": "Tasa, errores y latencia HTTP desde Prometheus; perfiles de tiempo de pared y heap desde Pyroscope. No incluye sondas de salud.",
   "tags": [
     "raiz-viva",
@@ -17,7 +17,7 @@
   },
   "links": [
     {
-      "title": "Inicio",
+      "title": "00 · Estado general",
       "url": "/d/raiz-viva-overview",
       "type": "link",
       "includeVars": false,
@@ -25,15 +25,15 @@
       "targetBlank": false
     },
     {
-      "title": "Backend · Logs y errores",
-      "url": "/d/raiz-viva-backend-logs",
+      "title": "01 · Negocio y pagos",
+      "url": "/d/raiz-viva-business",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
       "targetBlank": false
     },
     {
-      "title": "Frontend · Embudo y RUM",
+      "title": "02 · Experiencia del usuario",
       "url": "/d/raiz-viva-frontend-funnel",
       "type": "link",
       "includeVars": false,
@@ -41,8 +41,24 @@
       "targetBlank": false
     },
     {
-      "title": "Infraestructura y alertas",
+      "title": "04 · Infraestructura y BD",
       "url": "/d/raiz-viva-infrastructure",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "05 · Despliegues y GitOps",
+      "url": "/d/raiz-viva-gitops",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "06 · Diagnóstico técnico",
+      "url": "/d/raiz-viva-backend-logs",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -83,7 +99,8 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "displayName": "p50"
+          "displayName": "p50",
+          "noValue": "Sin datos en el periodo"
         },
         "overrides": []
       },
@@ -126,7 +143,8 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "displayName": "p95"
+          "displayName": "p95",
+          "noValue": "Sin datos en el periodo"
         },
         "overrides": []
       },
@@ -169,7 +187,8 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "displayName": "p99"
+          "displayName": "p99",
+          "noValue": "Sin datos en el periodo"
         },
         "overrides": []
       },
@@ -212,7 +231,8 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
-          "displayName": "5xx"
+          "displayName": "5xx",
+          "noValue": "Sin datos en el periodo"
         },
         "overrides": []
       },
@@ -523,62 +543,6 @@
           "show": true
         }
       }
-    },
-    {
-      "title": "Perfil de tiempo de pared",
-      "type": "flamegraph",
-      "gridPos": {
-        "x": 0,
-        "y": 29,
-        "w": 12,
-        "h": 12
-      },
-      "description": "Muestreo de tiempo transcurrido en stacks de Node.js. No equivale a tiempo de CPU.",
-      "datasource": {
-        "type": "grafana-pyroscope-datasource",
-        "uid": "pyroscope"
-      },
-      "targets": [
-        {
-          "profileTypeId": "wall:wall:nanoseconds:wall:nanoseconds",
-          "labelSelector": "{service_name=\"raiz-viva-backend\"}",
-          "queryType": "profile",
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-pyroscope-datasource",
-            "uid": "pyroscope"
-          }
-        }
-      ],
-      "id": 7
-    },
-    {
-      "title": "Perfil de heap retenido",
-      "type": "flamegraph",
-      "gridPos": {
-        "x": 12,
-        "y": 29,
-        "w": 12,
-        "h": 12
-      },
-      "description": "Bytes en uso atribuidos a stacks muestreados. No equivale a RSS del contenedor.",
-      "datasource": {
-        "type": "grafana-pyroscope-datasource",
-        "uid": "pyroscope"
-      },
-      "targets": [
-        {
-          "profileTypeId": "memory:inuse_space:bytes:inuse_space:bytes",
-          "labelSelector": "{service_name=\"raiz-viva-backend\"}",
-          "queryType": "profile",
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-pyroscope-datasource",
-            "uid": "pyroscope"
-          }
-        }
-      ],
-      "id": 8
     }
   ]
 }

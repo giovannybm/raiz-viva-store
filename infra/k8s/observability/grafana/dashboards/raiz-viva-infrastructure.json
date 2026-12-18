@@ -1,6 +1,6 @@
 {
   "uid": "raiz-viva-infrastructure",
-  "title": "Raíz Viva · Infraestructura y alertas",
+  "title": "Raíz Viva · 04 · Infraestructura y BD",
   "description": "Recursos k3s, salud de la recolección y alertas activas de Prometheus. Las métricas de Kubernetes no están disponibles en Compose.",
   "tags": [
     "raiz-viva",
@@ -18,30 +18,50 @@
   },
   "links": [
     {
-      "title": "Inicio",
+      "title": "00 · Estado general",
       "url": "/d/raiz-viva-overview",
       "type": "link",
+      "includeVars": false,
       "keepTime": true,
       "targetBlank": false
     },
     {
-      "title": "Backend · Rendimiento",
-      "url": "/d/raiz-viva-backend-performance",
+      "title": "01 · Negocio y pagos",
+      "url": "/d/raiz-viva-business",
       "type": "link",
+      "includeVars": false,
       "keepTime": true,
       "targetBlank": false
     },
     {
-      "title": "Backend · Logs y errores",
-      "url": "/d/raiz-viva-backend-logs",
-      "type": "link",
-      "keepTime": true,
-      "targetBlank": false
-    },
-    {
-      "title": "Frontend · Embudo y RUM",
+      "title": "02 · Experiencia del usuario",
       "url": "/d/raiz-viva-frontend-funnel",
       "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "03 · API y rendimiento",
+      "url": "/d/raiz-viva-backend-performance",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "05 · Despliegues y GitOps",
+      "url": "/d/raiz-viva-gitops",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "06 · Diagnóstico técnico",
+      "url": "/d/raiz-viva-backend-logs",
+      "type": "link",
+      "includeVars": false,
       "keepTime": true,
       "targetBlank": false
     }
@@ -79,7 +99,8 @@
       "description": "La métrica vale 1 si Prometheus alcanza al backend a través del Service interno.",
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "short",
+          "noValue": "Sin datos en el periodo"
         },
         "overrides": []
       },
@@ -121,7 +142,8 @@
       "description": "Espacio libre en el filesystem que respalda el volumen de PostgreSQL.",
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "noValue": "Sin datos en el periodo"
         },
         "overrides": []
       },
@@ -163,7 +185,8 @@
       "description": "No incluye reglas pendientes.",
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "short",
+          "noValue": "Sin datos en el periodo"
         },
         "overrides": []
       },
@@ -205,7 +228,8 @@
       "description": "",
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "short",
+          "noValue": "Sin datos en el periodo"
         },
         "overrides": []
       },
@@ -599,6 +623,185 @@
         "tooltip": {
           "mode": "multi"
         }
+      }
+    },
+    {
+      "id": 13,
+      "title": "PostgreSQL · disponibilidad",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 6,
+        "h": 6
+      },
+      "description": "Estado de PostgreSQL 17 reportado por postgres_exporter.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(pg_up) or vector(0)",
+          "legendFormat": "PostgreSQL",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "textMode": "value",
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "PostgreSQL",
+          "noValue": "Sin datos",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Caído",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Disponible",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 14,
+      "title": "PostgreSQL · uso de conexiones (%)",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 36,
+        "w": 6,
+        "h": 6
+      },
+      "description": "Conexiones activas respecto a max_connections (100).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(pg_stat_database_numbackends) / max(pg_settings_max_connections)) * 100",
+          "legendFormat": "% conexiones",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "options": {
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "% conexiones PG",
+          "unit": "percent",
+          "noValue": "Sin datos",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 60
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 15,
+      "title": "PostgreSQL · conexiones activas vs límite",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 6
+      },
+      "description": "Conexiones activas totales en PostgreSQL frente a max_connections.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(pg_stat_database_numbackends)",
+          "legendFormat": "Conexiones activas",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "max(pg_settings_max_connections)",
+          "legendFormat": "max_connections",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Sin datos de postgres_exporter",
+          "decimals": 0
+        },
+        "overrides": []
       }
     }
   ]
