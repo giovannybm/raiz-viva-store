@@ -118,9 +118,7 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
     const user = userEvent.setup();
     renderAppAt('/');
 
-    expect(
-      screen.getByText('Pureza botánica para tu ritual diario'),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Botánica funcional para tu bienestar diario' })).toBeInTheDocument();
     expect(screen.getByText(formatCOP(PRODUCT_IN_STOCK.priceCents))).toBeInTheDocument();
     expect(screen.getByText(formatCOP(PRODUCT_LOW_STOCK.priceCents))).toBeInTheDocument();
     expect(screen.getByText(formatCOP(PRODUCT_OUT_OF_STOCK.priceCents))).toBeInTheDocument();
@@ -160,12 +158,32 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
     expect(screen.getByText(PRODUCT_LOW_STOCK.name)).toBeInTheDocument();
     expect(screen.getByText(PRODUCT_OUT_OF_STOCK.name)).toBeInTheDocument();
 
-    // Filter by category (header or sidebar button)
-    const categoryButtons = screen.getAllByRole('button', { name: 'Adaptógenos' });
-    await user.click(categoryButtons[categoryButtons.length - 1]);
+    const categories = screen.getByRole('group', { name: 'Filtrar por categoría' });
+    await user.click(within(categories).getByRole('button', { name: 'Adaptógenos' }));
 
     expect(screen.getByText(PRODUCT_IN_STOCK.name)).toBeInTheDocument();
     expect(screen.queryByText(PRODUCT_LOW_STOCK.name)).not.toBeInTheDocument();
+  });
+
+  it('combines certification pills with category and clears the active filters', async () => {
+    const user = userEvent.setup();
+    renderAppAt('/');
+    await user.click(screen.getByText('Certificaciones', { selector: 'summary' }));
+    const certifications = screen.getByRole('group', { name: 'Filtrar por certificación' });
+    const vegan = within(certifications).getByRole('button', { name: 'Vegano' });
+
+    await user.click(vegan);
+    expect(vegan).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(PRODUCT_IN_STOCK.name)).toBeInTheDocument();
+    expect(screen.queryByText(PRODUCT_LOW_STOCK.name)).not.toBeInTheDocument();
+
+    const categories = screen.getByRole('group', { name: 'Filtrar por categoría' });
+    await user.click(within(categories).getByRole('button', { name: PRODUCT_LOW_STOCK.category }));
+    expect(screen.getByText('No encontramos productos')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
+    expect(vegan).toHaveAttribute('aria-pressed', 'false');
+    expect(within(categories).getByRole('button', { name: 'Todos' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(PRODUCT_LOW_STOCK.name)).toBeInTheDocument();
   });
 
   it('renders product detail botanical metadata and caps quantity stepper at live stock', async () => {
@@ -307,8 +325,11 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
       }),
     ).toHaveAttribute('href', `/products/${PRODUCT_IN_STOCK.slug}`);
 
+    await user.keyboard('{Escape}');
+    expect(quickViewButtons[0]).toHaveFocus();
+    await user.click(quickViewButtons[0]);
     await user.click(
-      within(dialog).getByRole('button', { name: /agregar al carrito/i }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: /agregar al carrito/i }),
     );
 
     expect(store.getState().cart.items).toEqual([
@@ -343,9 +364,7 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
     );
 
     // Navigated to catalog filtered by Adaptógenos
-    expect(
-      screen.getByText('Pureza botánica para tu ritual diario'),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Botánica funcional para tu bienestar diario' })).toBeInTheDocument();
     expect(screen.getByText(PRODUCT_IN_STOCK.name)).toBeInTheDocument();
     expect(screen.getByText(PRODUCT_RELATED_ADAPTOGEN.name)).toBeInTheDocument();
     expect(screen.queryByText(PRODUCT_LOW_STOCK.name)).not.toBeInTheDocument();

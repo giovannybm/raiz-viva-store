@@ -68,7 +68,7 @@ function SandboxCardHelper({
       type="single"
       collapsible
       data-slot="sandbox-card-helper"
-      className="rounded-[4px] border border-[#C2C8C2] bg-[#F5F3F1] px-4"
+      className="rounded-2xl border border-primary/20 bg-surface-panel px-4 shadow-sm"
     >
       <AccordionItem value="sandbox-cards" className="border-b-0">
         <AccordionTrigger className="px-0 hover:bg-transparent">
@@ -78,6 +78,7 @@ function SandboxCardHelper({
               aria-hidden="true"
             />
             <span>Tarjetas de prueba (Sandbox)</span>
+            <span className="hidden font-normal normal-case tracking-normal text-[#424844] sm:inline">· Autocompletar tarjeta</span>
           </span>
         </AccordionTrigger>
         <AccordionContent className="bg-transparent px-0 pb-4 pt-1">

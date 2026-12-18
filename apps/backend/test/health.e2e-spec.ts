@@ -46,6 +46,14 @@ describe('Health & API Bootstrap (e2e)', () => {
     expect(res.body.openapi).toBeDefined();
     expect(res.body.info?.title).toBe('Raíz Viva — Tienda Naturista API');
     expect(res.body.paths?.['/api/v1/health']).toBeDefined();
+    expect(res.body.info.description).toContain('centavos de COP');
+    const checkout = res.body.paths['/api/v1/checkout'].post;
+    expect(checkout.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'Idempotency-Key', required: true }),
+    ]));
+    expect(checkout.responses['201'].description).toContain('no implica necesariamente');
+    expect(res.body.components.schemas.CreateCheckoutDto.properties.cardToken.description).toContain('Nunca envíes');
+    await request(app.getHttpServer()).get('/api/docs/').expect(200);
   });
 
   it('GET /api/v1/does-not-exist returns structured DomainExceptionFilter 404 JSON envelope', async () => {

@@ -68,10 +68,10 @@ export function CartItemRow({ item }: CartItemRowProps) {
   }
 
   return (
-    <article className="flex flex-col gap-4 rounded-[2px] border border-[#C2C8C2] bg-white p-4 sm:flex-row sm:items-start sm:gap-5 lg:p-5">
+    <article className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-3xl border bg-card p-3 shadow-sm sm:gap-5 sm:p-5">
       <Link
         to={`/products/${product.slug}`}
-        className="block h-28 w-24 shrink-0 overflow-hidden rounded-[2px] bg-[#EFEEEB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2"
+        className="block h-20 w-16 overflow-hidden rounded-xl bg-surface-frame focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:h-28 sm:w-24"
       >
         <img
           src={product.imageUrl}
@@ -85,7 +85,7 @@ export function CartItemRow({ item }: CartItemRowProps) {
           <div className="min-w-0 space-y-1">
             <Link
               to={`/products/${product.slug}`}
-              className="block font-serif text-xl font-semibold leading-[1.2] text-[#1B1C1B] transition-colors duration-150 hover:text-[#192F23] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2"
+              className="block wrap-break-word font-display text-lg leading-tight text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-xl"
             >
               {product.name}
             </Link>
@@ -111,7 +111,7 @@ export function CartItemRow({ item }: CartItemRowProps) {
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="space-y-1">
-            <div className="inline-flex items-center rounded-[2px] border border-[#C2C8C2] bg-[#FAF9F7]">
+            <div className="inline-flex items-center rounded-full border bg-background">
               <Button
                 type="button"
                 variant="ghost"
@@ -148,7 +148,7 @@ export function CartItemRow({ item }: CartItemRowProps) {
             )}
           </div>
 
-          <p className="font-mono text-base font-medium text-[#1B1C1B] tabular-nums">
+          <p className="font-mono text-sm font-semibold text-primary tabular-nums sm:text-base">
             {formatCOP(lineSubtotalCents)}
           </p>
         </div>

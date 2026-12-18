@@ -20,7 +20,7 @@ function CheckoutProgressBar({ currentStep }: CheckoutProgressBarProps) {
     <nav
       aria-label="Progreso del pago"
       data-slot="checkout-progress-bar"
-      className="w-full min-w-0 border-b border-[#C2C8C2] bg-[#F5F3F1] px-4 py-3"
+      className="w-full min-w-0 border-b bg-surface-panel px-4 py-3"
     >
       <ol className="mx-auto flex max-w-2xl min-w-0 items-center justify-between gap-2 sm:gap-4">
         {STEPS.map((step, index) => {
@@ -40,9 +40,11 @@ function CheckoutProgressBar({ currentStep }: CheckoutProgressBarProps) {
               <span
                 className={cn(
                   'inline-flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold transition-colors',
-                  isCompleted || isActive
-                    ? 'bg-[#192F23] text-white'
-                    : 'border border-[#C2C8C2] bg-white text-[#424844]',
+                  isActive
+                    ? 'bg-primary text-primary-foreground'
+                    : isCompleted
+                      ? 'bg-secondary text-primary'
+                      : 'border border-input bg-card text-muted-foreground',
                 )}
                 aria-hidden="true"
               >
@@ -55,12 +57,8 @@ function CheckoutProgressBar({ currentStep }: CheckoutProgressBarProps) {
 
               <span
                 className={cn(
-                  'min-w-0 truncate text-xs uppercase tracking-[0.06em] leading-[1.4]',
-                  isActive
-                    ? 'font-semibold text-[#1B1C1B]'
-                    : isCompleted
-                      ? 'font-semibold text-[#192F23]'
-                      : 'font-normal text-[#424844]',
+                  'min-w-0 text-xs leading-snug sm:text-sm',
+                  isActive || isCompleted ? 'font-semibold text-primary' : 'text-muted-foreground',
                 )}
               >
                 <span className="sm:hidden">{step.mobileLabel}</span>
@@ -72,7 +70,7 @@ function CheckoutProgressBar({ currentStep }: CheckoutProgressBarProps) {
                   aria-hidden="true"
                   className={cn(
                     'h-px min-w-2 flex-1 transition-colors',
-                    isCompleted ? 'bg-[#192F23]' : 'bg-[#C2C8C2]',
+                    isCompleted ? 'bg-primary' : 'bg-border',
                   )}
                 />
               )}

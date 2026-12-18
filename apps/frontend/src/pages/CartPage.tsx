@@ -26,7 +26,7 @@ function CartItemsSkeleton() {
       {Array.from({ length: 2 }).map((_, index) => (
         <div
           key={index}
-          className="flex gap-4 rounded-[2px] border border-[#C2C8C2] bg-white p-4"
+          className="flex gap-4 rounded-3xl border bg-card p-4"
         >
           <Skeleton className="h-28 w-24 shrink-0" />
           <div className="flex flex-1 flex-col gap-3">
@@ -56,13 +56,12 @@ export function CartPage() {
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
-      <header className="mb-8 space-y-2 border-b border-[#C2C8C2] pb-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
-          Raíz Viva · Carrito de Compras
-        </p>
-        <h1 className="font-serif text-[28px] font-semibold leading-[1.15] text-[#1B1C1B] sm:text-4xl">
-          Tu Carrito
-        </h1>
+      <header className="mb-7 flex flex-wrap items-end justify-between gap-3 border-b pb-5">
+        <div className="space-y-2">
+          <p className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground">Raíz Viva · Tu pedido</p>
+          <h1 className="font-display text-4xl leading-tight text-primary sm:text-5xl">Tu carrito</h1>
+        </div>
+        {!isHydrating && <span className="rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold text-primary">{cartCount} {cartCount === 1 ? 'producto' : 'productos'}</span>}
       </header>
 
       {adjustmentNotices.length > 0 && (
@@ -100,25 +99,20 @@ export function CartPage() {
         </div>
       )}
 
-      {!isEmpty && !isHydrating && (
-        <div className="mb-6">
-          <FreeShippingBanner
-            subtotalCents={pricing.subtotalCents}
-            remainingForFreeShippingCents={
-              pricing.remainingForFreeShippingCents
-            }
-            qualifiesForFreeShipping={pricing.qualifiesForFreeShipping}
-          />
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_380px] lg:items-start">
-        <div className="min-w-0">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:items-start lg:gap-8">
+        <div className="min-w-0 space-y-4">
+          {!isEmpty && !isHydrating && (
+            <FreeShippingBanner
+              subtotalCents={pricing.subtotalCents}
+              remainingForFreeShippingCents={pricing.remainingForFreeShippingCents}
+              qualifiesForFreeShipping={pricing.qualifiesForFreeShipping}
+            />
+          )}
           {isHydrating ? (
             <CartItemsSkeleton />
           ) : isEmpty ? (
-            <div className="flex flex-col items-center justify-center rounded-[4px] border border-[#C2C8C2] bg-white px-6 py-14 text-center">
-              <div className="mb-4 flex size-12 items-center justify-center rounded-full bg-[#F5F3F1] text-[#192F23]">
+            <div className="flex flex-col items-center justify-center rounded-3xl border bg-card px-6 py-14 text-center">
+              <div className="mb-4 flex size-12 items-center justify-center rounded-full bg-secondary text-primary">
                 <ShoppingBag className="size-6" aria-hidden="true" />
               </div>
               <h2 className="font-serif text-2xl font-semibold text-[#1B1C1B]">

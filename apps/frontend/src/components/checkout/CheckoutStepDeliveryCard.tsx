@@ -1,5 +1,10 @@
-import * as React from 'react';
 import { AlertCircle, Lock, RefreshCw } from 'lucide-react';
+import {
+  useController,
+  useForm,
+  type FieldErrors,
+  type ResolverResult,
+} from 'react-hook-form';
 import {
   customerInputSchema,
   deliveryInputSchema,
@@ -66,23 +71,12 @@ export interface CheckoutStepDeliveryCardProps {
   paymentEnv?: string;
 }
 
-type Step1FieldKey =
-  | 'fullName'
-  | 'email'
-  | 'phone'
-  | 'address'
-  | 'city'
-  | 'department'
-  | 'postalCode'
-  | 'notes'
-  | 'cardNumber'
-  | 'cardHolder'
-  | 'cardExpiry'
-  | 'cardCvc'
-  | 'installments'
-  | 'legal';
-
-type Step1Errors = Partial<Record<Step1FieldKey, string>>;
+type DraftFields = CustomerInputDto & DeliveryInputDto & { installments: number };
+type ExternalField = 'cardNumber' | 'cardHolder' | 'cardExpiry' | 'cardCvc' | 'legal';
+// Error paths only: RHF never receives raw card details or acceptance tokens as values.
+type Step1Fields = DraftFields & Partial<Record<ExternalField, never>>;
+type Step1FieldKey = keyof Step1Fields;
+type MaskedCard = { brand: CardBrand; last4: string };
 
 const FIELD_ORDER: Step1FieldKey[] = [
   'fullName',
@@ -118,13 +112,13 @@ const FIELD_ELEMENT_IDS: Record<Step1FieldKey, string> = {
   legal: 'checkout-accept-terms',
 };
 
-const CUSTOMER_ERROR_MESSAGES: Record<keyof CustomerInputDto, string> = {
+const DRAFT_ERROR_MESSAGES: Record<
+  keyof CustomerInputDto | keyof DeliveryInputDto,
+  string
+> = {
   fullName: 'Ingresa tu nombre completo (mínimo 2 caracteres).',
   email: 'Ingresa un correo electrónico válido.',
   phone: 'Ingresa un número de teléfono válido (mínimo 7 dígitos).',
-};
-
-const DELIVERY_ERROR_MESSAGES: Record<keyof DeliveryInputDto, string> = {
   address: 'Ingresa una dirección de entrega válida (mínimo 5 caracteres).',
   city: 'Ingresa la ciudad de entrega.',
   department: 'Selecciona un departamento de Colombia.',
@@ -166,21 +160,84 @@ export function CheckoutStepDeliveryCard({
   onContinue,
   paymentEnv,
 }: CheckoutStepDeliveryCardProps) {
-  const [errors, setErrors] = React.useState<Step1Errors>({});
+  const {
+    register,
+    control,
+    handleSubmit,
+    clearErrors,
+    formState: { errors },
+  } = useForm<Step1Fields, unknown, MaskedCard>({
+    // Step 1 remounts on opening the dialog, editing the summary or retrying.
+    defaultValues: { ...customer, ...delivery, installments },
+    mode: 'onSubmit',
+    reValidateMode: 'onSubmit',
+    shouldFocusError: false,
+    resolver: (draft): ResolverResult<Step1Fields, MaskedCard> => {
+      const errors: FieldErrors<Step1Fields> = {};
+      const customerResult = customerInputSchema.safeParse(draft);
+      const deliveryResult = deliveryInputSchema.safeParse({
+        ...draft,
+        postalCode: draft.postalCode?.trim() || undefined,
+        notes: draft.notes?.trim() || undefined,
+      });
+      for (const result of [customerResult, deliveryResult]) {
+        if (!result.success) {
+          for (const issue of result.error.issues) {
+            const field = issue.path[0] as keyof typeof DRAFT_ERROR_MESSAGES;
+            errors[field] ??= {
+              type: issue.code,
+              message: DRAFT_ERROR_MESSAGES[field],
+            };
+          }
+        }
+      }
+
+      // Validate local card state even if the draft fails, without copying it into RHF.
+      const payment = validateCardForm(card, draft.installments);
+      const paymentErrors = {
+        cardNumber: payment.errors.number ?? (
+          !payment.brand || !payment.last4
+            ? 'Ingresa un número de tarjeta válido (Visa o MasterCard).'
+            : undefined
+        ),
+        cardHolder: payment.errors.cardHolder,
+        cardExpiry: payment.errors.expiry,
+        cardCvc: payment.errors.cvc,
+        installments: payment.errors.installments,
+        legal:
+          acceptanceState.status === 'succeeded' &&
+          acceptanceState.tokens !== null &&
+          acceptedTerms &&
+          acceptedPersonalData
+            ? undefined
+            : 'Debes aceptar los términos y la autorización de datos para continuar.',
+      };
+      for (const field of Object.keys(paymentErrors) as (keyof typeof paymentErrors)[]) {
+        const message = paymentErrors[field];
+        if (message) errors[field] = { type: 'validate', message };
+      }
+
+      if (Object.keys(errors).length || !payment.brand || !payment.last4) {
+        return { values: {}, errors };
+      }
+      return { values: { brand: payment.brand, last4: payment.last4 }, errors: {} };
+    },
+  });
+  const { field: departmentField } = useController({ name: 'department', control });
+  const { field: installmentsField } = useController({ name: 'installments', control });
 
   const detectedBrand = detectCardBrand(card.number);
   const totalUnits = items.reduce((sum, item) => sum + item.quantity, 0);
 
-  const clearFieldError = (field: Step1FieldKey) => {
-    setErrors((prev) => {
-      if (!prev[field]) {
-        return prev;
-      }
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-  };
+  const registerDraftText = (
+    field: Exclude<keyof DraftFields, 'department' | 'installments'>,
+    persist: (value: string) => void,
+  ) => register(field, {
+    onChange: (event) => {
+      persist(event.target.value);
+      clearErrors(field);
+    },
+  });
 
   const handleSandboxSelect = (preset: SandboxCardPreset) => {
     onCardChange({
@@ -189,103 +246,25 @@ export function CheckoutStepDeliveryCard({
       expiry: preset.expiry,
       cvc: preset.cvc,
     });
-    setErrors((prev) => {
-      const next = { ...prev };
-      delete next.cardNumber;
-      delete next.cardHolder;
-      delete next.cardExpiry;
-      delete next.cardCvc;
-      return next;
-    });
+    clearErrors(['cardNumber', 'cardHolder', 'cardExpiry', 'cardCvc']);
   };
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submitStep = handleSubmit(onContinue, (invalidFields) => {
+    const firstInvalid = FIELD_ORDER.find((field) => invalidFields[field]);
+    if (!firstInvalid) return;
 
-    const nextErrors: Step1Errors = {};
-
-    const customerParsed = customerInputSchema.safeParse(customer);
-    if (!customerParsed.success) {
-      for (const issue of customerParsed.error.issues) {
-        const key = issue.path[0] as keyof CustomerInputDto | undefined;
-        if (key && !nextErrors[key]) {
-          nextErrors[key] = CUSTOMER_ERROR_MESSAGES[key];
-        }
-      }
-    }
-
-    const deliveryParsed = deliveryInputSchema.safeParse({
-      address: delivery.address,
-      city: delivery.city,
-      department: delivery.department,
-      postalCode: delivery.postalCode?.trim() || undefined,
-      notes: delivery.notes?.trim() || undefined,
-    });
-    if (!deliveryParsed.success) {
-      for (const issue of deliveryParsed.error.issues) {
-        const key = issue.path[0] as keyof DeliveryInputDto | undefined;
-        if (key && !nextErrors[key]) {
-          nextErrors[key] = DELIVERY_ERROR_MESSAGES[key];
-        }
-      }
-    }
-
-    const cardValidation = validateCardForm(card, installments);
-    if (!cardValidation.valid) {
-      if (cardValidation.errors.number) {
-        nextErrors.cardNumber = cardValidation.errors.number;
-      }
-      if (cardValidation.errors.cardHolder) {
-        nextErrors.cardHolder = cardValidation.errors.cardHolder;
-      }
-      if (cardValidation.errors.expiry) {
-        nextErrors.cardExpiry = cardValidation.errors.expiry;
-      }
-      if (cardValidation.errors.cvc) {
-        nextErrors.cardCvc = cardValidation.errors.cvc;
-      }
-      if (cardValidation.errors.installments) {
-        nextErrors.installments = cardValidation.errors.installments;
-      }
-    }
-
-    const legalReady =
-      acceptanceState.status === 'succeeded' &&
-      acceptanceState.tokens !== null &&
-      acceptedTerms &&
-      acceptedPersonalData;
-
-    if (!legalReady) {
-      nextErrors.legal =
-        'Debes aceptar los términos y la autorización de datos para continuar.';
-    }
-
-    setErrors(nextErrors);
-
-    if (Object.keys(nextErrors).length > 0) {
-      const firstInvalidKey = FIELD_ORDER.find((key) => Boolean(nextErrors[key]));
-      if (firstInvalidKey) {
-        const targetEl = document.getElementById(
-          FIELD_ELEMENT_IDS[firstInvalidKey],
-        );
-        if (targetEl) {
-          targetEl.focus();
-          if (typeof targetEl.scrollIntoView === 'function') {
-            targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-        }
-      }
-      return;
-    }
-
-    const brand = detectCardBrand(card.number);
-    const last4 = stripCardDigits(card.number).slice(-4);
-    if (!brand || last4.length !== 4) {
-      return;
-    }
-
-    onContinue({ brand, last4 });
-  };
+    const targetId = firstInvalid === 'legal' && acceptedTerms
+      ? 'checkout-accept-personal-data'
+      : FIELD_ELEMENT_IDS[firstInvalid];
+    const target = document.getElementById(targetId) ?? (
+      firstInvalid === 'legal'
+        ? document.getElementById('checkout-retry-acceptance') ??
+          document.getElementById('checkout-legal')
+        : null
+    );
+    target?.focus();
+    target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  });
 
   const termsHref = acceptanceState.tokens
     ? sanitizeExternalHttpUrl(acceptanceState.tokens.acceptancePermalink)
@@ -300,26 +279,32 @@ export function CheckoutStepDeliveryCard({
     pricing.shippingCents === 0 ? 'Gratis' : formatCOP(pricing.shippingCents);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div className="px-4 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 lg:p-8">
       <div className="mb-6">
         <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
           Compra como invitado · Sin registro
         </p>
-        <h2 className="mt-1 font-serif text-[28px] font-semibold leading-[1.15] text-[#1B1C1B] sm:text-[36px]">
+        <h2 className="mt-1 font-display text-3xl leading-tight text-primary sm:text-4xl">
           Entrega y tarjeta
         </h2>
       </div>
 
       <div className="lg:grid lg:grid-cols-12 lg:items-start lg:gap-8">
         <form
-          onSubmit={handleSubmit}
+          onSubmit={submitStep}
           noValidate
           className="min-w-0 space-y-6 lg:col-span-7"
         >
+          {/* Sandbox-only help appears before the form fields. */}
+          <SandboxCardHelper
+            paymentEnv={paymentEnv}
+            onSelectCard={handleSandboxSelect}
+          />
+
           {/* Section A — Customer & Delivery */}
           <section
             aria-labelledby="checkout-section-delivery"
-            className="rounded-[4px] border border-[#C2C8C2] bg-white p-4 sm:p-6"
+            className="rounded-2xl border bg-card p-4 shadow-sm sm:p-6"
           >
             <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
               <h3
@@ -328,7 +313,7 @@ export function CheckoutStepDeliveryCard({
               >
                 Datos del cliente y envío
               </h3>
-              <span className="inline-flex items-center rounded-[2px] border border-[#C2C8C2] bg-[#F5F3F1] px-2 py-0.5 font-mono text-xs uppercase text-[#424844]">
+              <span className="inline-flex items-center rounded-full bg-secondary px-2.5 py-1 font-mono text-xs text-primary">
                 COLOMBIA
               </span>
             </div>
@@ -339,15 +324,10 @@ export function CheckoutStepDeliveryCard({
                 <Label htmlFor="checkout-fullName">Nombre completo *</Label>
                 <Input
                   id="checkout-fullName"
-                  name="fullName"
+                  {...registerDraftText('fullName', (fullName) => onCustomerChange({ fullName }))}
                   type="text"
                   autoComplete="name"
                   placeholder="Ej. María Camila Rojas"
-                  value={customer.fullName}
-                  onChange={(e) => {
-                    onCustomerChange({ fullName: e.target.value });
-                    clearFieldError('fullName');
-                  }}
                   aria-invalid={Boolean(errors.fullName)}
                   aria-describedby={
                     errors.fullName ? 'checkout-fullName-error' : undefined
@@ -360,7 +340,7 @@ export function CheckoutStepDeliveryCard({
                     role="alert"
                     className="text-xs font-semibold text-[#BA1A1A]"
                   >
-                    {errors.fullName}
+                    {errors.fullName.message}
                   </p>
                 )}
               </div>
@@ -371,15 +351,10 @@ export function CheckoutStepDeliveryCard({
                   <Label htmlFor="checkout-email">Correo electrónico *</Label>
                   <Input
                     id="checkout-email"
-                    name="email"
+                    {...registerDraftText('email', (email) => onCustomerChange({ email }))}
                     type="email"
                     autoComplete="email"
                     placeholder="maria@ejemplo.com"
-                    value={customer.email}
-                    onChange={(e) => {
-                      onCustomerChange({ email: e.target.value });
-                      clearFieldError('email');
-                    }}
                     aria-invalid={Boolean(errors.email)}
                     aria-describedby={
                       errors.email ? 'checkout-email-error' : undefined
@@ -392,7 +367,7 @@ export function CheckoutStepDeliveryCard({
                       role="alert"
                       className="text-xs font-semibold text-[#BA1A1A]"
                     >
-                      {errors.email}
+                      {errors.email.message}
                     </p>
                   )}
                 </div>
@@ -401,15 +376,10 @@ export function CheckoutStepDeliveryCard({
                   <Label htmlFor="checkout-phone">Teléfono *</Label>
                   <Input
                     id="checkout-phone"
-                    name="phone"
+                    {...registerDraftText('phone', (phone) => onCustomerChange({ phone }))}
                     type="tel"
                     autoComplete="tel"
                     placeholder="300 123 4567"
-                    value={customer.phone}
-                    onChange={(e) => {
-                      onCustomerChange({ phone: e.target.value });
-                      clearFieldError('phone');
-                    }}
                     aria-invalid={Boolean(errors.phone)}
                     aria-describedby={
                       errors.phone ? 'checkout-phone-error' : undefined
@@ -422,7 +392,7 @@ export function CheckoutStepDeliveryCard({
                       role="alert"
                       className="text-xs font-semibold text-[#BA1A1A]"
                     >
-                      {errors.phone}
+                      {errors.phone.message}
                     </p>
                   )}
                 </div>
@@ -433,15 +403,10 @@ export function CheckoutStepDeliveryCard({
                 <Label htmlFor="checkout-address">Dirección de entrega *</Label>
                 <Input
                   id="checkout-address"
-                  name="address"
+                  {...registerDraftText('address', (address) => onDeliveryChange({ address }))}
                   type="text"
                   autoComplete="street-address"
                   placeholder="Calle 85 # 12-34, Apto 402"
-                  value={delivery.address}
-                  onChange={(e) => {
-                    onDeliveryChange({ address: e.target.value });
-                    clearFieldError('address');
-                  }}
                   aria-invalid={Boolean(errors.address)}
                   aria-describedby={
                     errors.address ? 'checkout-address-error' : undefined
@@ -454,7 +419,7 @@ export function CheckoutStepDeliveryCard({
                     role="alert"
                     className="text-xs font-semibold text-[#BA1A1A]"
                   >
-                    {errors.address}
+                    {errors.address.message}
                   </p>
                 )}
               </div>
@@ -465,15 +430,10 @@ export function CheckoutStepDeliveryCard({
                   <Label htmlFor="checkout-city">Ciudad *</Label>
                   <Input
                     id="checkout-city"
-                    name="city"
+                    {...registerDraftText('city', (city) => onDeliveryChange({ city }))}
                     type="text"
                     autoComplete="address-level2"
                     placeholder="Bogotá"
-                    value={delivery.city}
-                    onChange={(e) => {
-                      onDeliveryChange({ city: e.target.value });
-                      clearFieldError('city');
-                    }}
                     aria-invalid={Boolean(errors.city)}
                     aria-describedby={
                       errors.city ? 'checkout-city-error' : undefined
@@ -486,7 +446,7 @@ export function CheckoutStepDeliveryCard({
                       role="alert"
                       className="text-xs font-semibold text-[#BA1A1A]"
                     >
-                      {errors.city}
+                      {errors.city.message}
                     </p>
                   )}
                 </div>
@@ -494,14 +454,17 @@ export function CheckoutStepDeliveryCard({
                 <div className="space-y-1">
                   <Label htmlFor="checkout-department">Departamento *</Label>
                   <Select
-                    value={delivery.department || undefined}
+                    value={departmentField.value}
                     onValueChange={(value) => {
+                      departmentField.onChange(value);
                       onDeliveryChange({ department: value });
-                      clearFieldError('department');
+                      clearErrors('department');
                     }}
                   >
                     <SelectTrigger
                       id="checkout-department"
+                      ref={departmentField.ref}
+                      onBlur={departmentField.onBlur}
                       aria-invalid={Boolean(errors.department)}
                       aria-describedby={
                         errors.department
@@ -526,7 +489,7 @@ export function CheckoutStepDeliveryCard({
                       role="alert"
                       className="text-xs font-semibold text-[#BA1A1A]"
                     >
-                      {errors.department}
+                      {errors.department.message}
                     </p>
                   )}
                 </div>
@@ -540,15 +503,10 @@ export function CheckoutStepDeliveryCard({
                   </Label>
                   <Input
                     id="checkout-postalCode"
-                    name="postalCode"
+                    {...registerDraftText('postalCode', (postalCode) => onDeliveryChange({ postalCode }))}
                     type="text"
                     autoComplete="postal-code"
                     placeholder="110221"
-                    value={delivery.postalCode ?? ''}
-                    onChange={(e) => {
-                      onDeliveryChange({ postalCode: e.target.value });
-                      clearFieldError('postalCode');
-                    }}
                     aria-invalid={Boolean(errors.postalCode)}
                     aria-describedby={
                       errors.postalCode
@@ -563,7 +521,7 @@ export function CheckoutStepDeliveryCard({
                       role="alert"
                       className="text-xs font-semibold text-[#BA1A1A]"
                     >
-                      {errors.postalCode}
+                      {errors.postalCode.message}
                     </p>
                   )}
                 </div>
@@ -574,14 +532,9 @@ export function CheckoutStepDeliveryCard({
                   </Label>
                   <Input
                     id="checkout-notes"
-                    name="notes"
+                    {...registerDraftText('notes', (notes) => onDeliveryChange({ notes }))}
                     type="text"
                     placeholder="Portería, horario preferido..."
-                    value={delivery.notes ?? ''}
-                    onChange={(e) => {
-                      onDeliveryChange({ notes: e.target.value });
-                      clearFieldError('notes');
-                    }}
                     aria-invalid={Boolean(errors.notes)}
                     aria-describedby={
                       errors.notes ? 'checkout-notes-error' : undefined
@@ -594,7 +547,7 @@ export function CheckoutStepDeliveryCard({
                       role="alert"
                       className="text-xs font-semibold text-[#BA1A1A]"
                     >
-                      {errors.notes}
+                      {errors.notes.message}
                     </p>
                   )}
                 </div>
@@ -605,7 +558,7 @@ export function CheckoutStepDeliveryCard({
           {/* Section B — Credit Card (Ephemeral PCI-Isolated State Only) */}
           <section
             aria-labelledby="checkout-section-card"
-            className="rounded-[4px] border border-[#C2C8C2] bg-white p-4 sm:p-6"
+            className="rounded-2xl border bg-card p-4 shadow-sm sm:p-6"
           >
             <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
               <h3
@@ -615,11 +568,11 @@ export function CheckoutStepDeliveryCard({
                 Pago con tarjeta de crédito
               </h3>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-[2px] border border-[#C2C8C2] bg-[#F5F3F1] px-2 py-0.5 text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
-                  <Lock className="size-3 text-[#192F23]" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-1 text-xs font-semibold text-primary">
+                  <Lock className="size-3" aria-hidden="true" />
                   Cifrado TLS
                 </span>
-                <span className="inline-flex items-center rounded-[2px] border border-[#C2C8C2] bg-[#F5F3F1] px-2 py-0.5 text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
+                <span className="inline-flex items-center rounded-full bg-surface-panel px-2.5 py-1 text-xs font-semibold text-primary">
                   Solo tarjeta de crédito
                 </span>
               </div>
@@ -644,7 +597,7 @@ export function CheckoutStepDeliveryCard({
                       onCardChange({
                         number: formatCardNumber(e.target.value),
                       });
-                      clearFieldError('cardNumber');
+                      clearErrors('cardNumber');
                     }}
                     aria-invalid={Boolean(errors.cardNumber)}
                     aria-describedby={
@@ -664,7 +617,7 @@ export function CheckoutStepDeliveryCard({
                     role="alert"
                     className="text-xs font-semibold text-[#BA1A1A]"
                   >
-                    {errors.cardNumber}
+                    {errors.cardNumber.message}
                   </p>
                 )}
               </div>
@@ -683,7 +636,7 @@ export function CheckoutStepDeliveryCard({
                   value={card.cardHolder}
                   onChange={(e) => {
                     onCardChange({ cardHolder: e.target.value });
-                    clearFieldError('cardHolder');
+                    clearErrors('cardHolder');
                   }}
                   aria-invalid={Boolean(errors.cardHolder)}
                   aria-describedby={
@@ -697,7 +650,7 @@ export function CheckoutStepDeliveryCard({
                     role="alert"
                     className="text-xs font-semibold text-[#BA1A1A]"
                   >
-                    {errors.cardHolder}
+                    {errors.cardHolder.message}
                   </p>
                 )}
               </div>
@@ -721,7 +674,7 @@ export function CheckoutStepDeliveryCard({
                       onCardChange({
                         expiry: formatExpiryInput(e.target.value),
                       });
-                      clearFieldError('cardExpiry');
+                      clearErrors('cardExpiry');
                     }}
                     aria-invalid={Boolean(errors.cardExpiry)}
                     aria-describedby={
@@ -737,7 +690,7 @@ export function CheckoutStepDeliveryCard({
                       role="alert"
                       className="text-xs font-semibold text-[#BA1A1A]"
                     >
-                      {errors.cardExpiry}
+                      {errors.cardExpiry.message}
                     </p>
                   )}
                 </div>
@@ -757,7 +710,7 @@ export function CheckoutStepDeliveryCard({
                       onCardChange({
                         cvc: stripCardDigits(e.target.value).slice(0, 4),
                       });
-                      clearFieldError('cardCvc');
+                      clearErrors('cardCvc');
                     }}
                     aria-invalid={Boolean(errors.cardCvc)}
                     aria-describedby={
@@ -771,7 +724,7 @@ export function CheckoutStepDeliveryCard({
                       role="alert"
                       className="text-xs font-semibold text-[#BA1A1A]"
                     >
-                      {errors.cardCvc}
+                      {errors.cardCvc.message}
                     </p>
                   )}
                 </div>
@@ -781,14 +734,18 @@ export function CheckoutStepDeliveryCard({
               <div className="space-y-1">
                 <Label htmlFor="checkout-installments">Cuotas</Label>
                 <Select
-                  value={String(installments)}
+                  value={String(installmentsField.value)}
                   onValueChange={(value) => {
-                    onInstallmentsChange(Number.parseInt(value, 10));
-                    clearFieldError('installments');
+                    const count = Number.parseInt(value, 10);
+                    installmentsField.onChange(count);
+                    onInstallmentsChange(count);
+                    clearErrors('installments');
                   }}
                 >
                   <SelectTrigger
                     id="checkout-installments"
+                    ref={installmentsField.ref}
+                    onBlur={installmentsField.onBlur}
                     aria-invalid={Boolean(errors.installments)}
                     aria-describedby={
                       errors.installments
@@ -815,23 +772,20 @@ export function CheckoutStepDeliveryCard({
                     role="alert"
                     className="text-xs font-semibold text-[#BA1A1A]"
                   >
-                    {errors.installments}
+                    {errors.installments.message}
                   </p>
                 )}
               </div>
 
-              {/* Sandbox Helper Accordion (strictly gated on VITE_PAYMENT_ENV === 'sandbox') */}
-              <SandboxCardHelper
-                paymentEnv={paymentEnv}
-                onSelectCard={handleSandboxSelect}
-              />
             </div>
           </section>
 
           {/* Section C — Habeas Data Legal Acceptance */}
           <section
+            id="checkout-legal"
+            tabIndex={-1}
             aria-label="Aceptación de términos legales"
-            className="rounded-[4px] border border-[#C2C8C2] bg-white p-4 sm:p-6"
+            className="rounded-2xl border bg-card p-4 shadow-sm sm:p-6"
           >
             {(acceptanceState.status === 'idle' ||
               acceptanceState.status === 'loading') && (
@@ -867,6 +821,7 @@ export function CheckoutStepDeliveryCard({
                       Intenta nuevamente.
                     </p>
                     <Button
+                      id="checkout-retry-acceptance"
                       type="button"
                       variant="outline"
                       onClick={onRetryAcceptance}
@@ -889,7 +844,7 @@ export function CheckoutStepDeliveryCard({
                       checked={acceptedTerms}
                       onCheckedChange={(checked) => {
                         onAcceptedTermsChange(checked === true);
-                        clearFieldError('legal');
+                        clearErrors('legal');
                       }}
                       aria-invalid={Boolean(errors.legal && !acceptedTerms)}
                       aria-describedby={
@@ -918,7 +873,7 @@ export function CheckoutStepDeliveryCard({
                       checked={acceptedPersonalData}
                       onCheckedChange={(checked) => {
                         onAcceptedPersonalDataChange(checked === true);
-                        clearFieldError('legal');
+                        clearErrors('legal');
                       }}
                       aria-invalid={Boolean(
                         errors.legal && !acceptedPersonalData,
@@ -951,7 +906,7 @@ export function CheckoutStepDeliveryCard({
                 role="alert"
                 className="mt-2 text-xs font-semibold text-[#BA1A1A]"
               >
-                {errors.legal}
+                {errors.legal.message}
               </p>
             )}
           </section>
@@ -959,7 +914,7 @@ export function CheckoutStepDeliveryCard({
           <Button
             type="submit"
             size="lg"
-            className="min-h-[48px] w-full bg-[#192F23] text-base font-semibold text-white hover:bg-[#2F4538]"
+            className="min-h-12 w-full whitespace-normal text-base"
           >
             Continuar al resumen
           </Button>
@@ -968,7 +923,7 @@ export function CheckoutStepDeliveryCard({
         {/* Desktop Sticky Live Order Summary Aside */}
         <aside
           aria-label="Tu pedido"
-          className="hidden rounded-[4px] border border-[#C2C8C2] bg-[#F5F3F1] p-6 lg:sticky lg:top-6 lg:col-span-5 lg:block"
+          className="hidden min-w-0 rounded-3xl border bg-surface-panel p-6 lg:sticky lg:top-20 lg:col-span-5 lg:block"
         >
           <div className="flex items-baseline justify-between gap-2">
             <h3 className="font-serif text-2xl font-semibold leading-[1.2] text-[#1B1C1B]">

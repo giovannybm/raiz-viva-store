@@ -1,11 +1,11 @@
 {
-  "name": "raiz-viva-monorepo",
+  "name": "raiz-viva-store",
   "version": "1.0.0",
   "private": true,
   "packageManager": "pnpm@12.18.0",
   "scripts": {
     "wait:api": "node -e \"const net=require('node:net');const check=()=>{const s=net.connect(3000,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>{s.destroy();setTimeout(check,300)})};check();\"",
-    "dev": "concurrently -n shared,api,web -c cyan,green,magenta \"pnpm --filter @raiz-viva/shared dev\" \"pnpm --filter @raiz-viva/backend dev\" \"pnpm wait:api && pnpm --filter @raiz-viva/frontend dev\"",
+    "dev": "pnpm --filter @raiz-viva/shared build && concurrently -n shared,api,web -c cyan,green,magenta \"pnpm --filter @raiz-viva/shared dev\" \"pnpm --filter @raiz-viva/backend dev\" \"pnpm wait:api && pnpm --filter @raiz-viva/frontend dev\"",
     "dev:tunnel": "node scripts/dev-tunnel.mjs",
     "build": "pnpm --filter @raiz-viva/shared build && pnpm --filter @raiz-viva/backend build && pnpm --filter @raiz-viva/frontend build",
     "test": "pnpm --filter @raiz-viva/backend test && pnpm --filter @raiz-viva/frontend test",

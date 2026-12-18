@@ -9,9 +9,10 @@ export interface AppShellProps {
 
 export function AppShell({ children }: AppShellProps) {
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF9F7] text-[#1B1C1B]">
+    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+      <a href="#contenido" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-50 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground">Saltar al contenido</a>
       <Header />
-      <main className="min-h-[calc(100vh-4rem)] flex-1 overflow-x-hidden">
+      <main id="contenido" tabIndex={-1} className="min-w-0 flex-1 scroll-mt-32">
         {children ?? <Outlet />}
       </main>
       <Footer />

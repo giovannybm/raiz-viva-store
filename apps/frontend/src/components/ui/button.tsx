@@ -4,17 +4,16 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[2px] text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 cursor-pointer",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 cursor-pointer",
   {
     variants: {
       variant: {
-        default: 'bg-[#192F23] text-white hover:bg-[#2F4538]',
-        outline:
-          'border border-[#C2C8C2] bg-white text-[#1B1C1B] hover:bg-[#F5F3F1]',
-        secondary: 'bg-[#F5F3F1] text-[#1B1C1B] hover:bg-[#EFEEEB]',
-        ghost: 'text-[#1B1C1B] hover:bg-[#F5F3F1] hover:text-[#192F23]',
-        destructive: 'bg-[#BA1A1A] text-white hover:bg-[#93000A]',
-        link: 'text-[#192F23] underline-offset-4 hover:underline',
+        default: 'bg-primary text-primary-foreground hover:bg-primary-hover',
+        outline: 'border border-input bg-card text-primary hover:bg-surface-panel',
+        secondary: 'bg-secondary text-secondary-foreground hover:bg-surface-frame',
+        ghost: 'text-primary hover:bg-surface-panel',
+        destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive-ink',
+        link: 'text-primary underline-offset-4 hover:underline',
       },
       size: {
         default: 'min-h-[44px] lg:min-h-10 px-4 py-2',

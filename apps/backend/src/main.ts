@@ -40,13 +40,16 @@ export function configureApp(app: INestApplication): void {
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Raíz Viva — Tienda Naturista API')
     .setDescription(
-      'Clean/Hexagonal REST API for Raíz Viva natural products store',
+      'API de catálogo y compra como invitado. Los importes se expresan en centavos de COP e incluyen IVA. Para pagar, consulta los términos, tokeniza la tarjeta directamente con la pasarela y envía únicamente el token. No envíes números de tarjeta ni CVC a esta API. Importa /api/docs-json en Postman.',
     )
     .setVersion('1.0')
     .build();
 
   const documentFactory = () => SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api/docs', app, documentFactory);
+  SwaggerModule.setup('api/docs', app, documentFactory, {
+    swaggerOptions: { persistAuthorization: false, displayRequestDuration: true },
+    customSiteTitle: 'Raíz Viva — API',
+  });
 }
 
 async function bootstrap(): Promise<void> {

@@ -25,10 +25,10 @@ export function OrderSummaryCard({
   return (
     <aside
       aria-label="Resumen del pedido"
-      className="rounded-[4px] border border-[#C2C8C2] bg-[#F5F3F1] p-6 lg:sticky lg:top-24"
+      className="rounded-3xl border bg-card p-5 shadow-sm sm:p-6 lg:sticky lg:top-24"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="font-serif text-2xl font-semibold leading-[1.2] text-[#1B1C1B]">
+        <h2 className="font-display text-2xl leading-tight text-primary">
           Resumen del pedido
         </h2>
         {itemCount > 0 && (
@@ -67,9 +67,9 @@ export function OrderSummaryCard({
         </div>
       </dl>
 
-      <Separator className="my-5 bg-[#C2C8C2]" />
+      <Separator className="my-5 bg-border" />
 
-      <div className="flex items-baseline justify-between gap-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-3 rounded-2xl bg-surface-panel p-4">
         <div>
           <p className="text-base font-semibold text-[#1B1C1B]">Total</p>
           <p className="text-xs text-[#424844]">IVA incluido</p>
@@ -84,7 +84,7 @@ export function OrderSummaryCard({
         size="lg"
         disabled={isEmpty}
         onClick={onCheckoutClick}
-        className="mt-6 w-full gap-2"
+        className="mt-6 min-h-12 w-full gap-2 whitespace-normal"
       >
         <CreditCard className="size-4" aria-hidden="true" />
         Pagar con tarjeta de crédito

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ExternalLink, Minus, Plus, ShoppingBag } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,6 +14,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
+  SheetTrigger,
 } from '@/components/ui/sheet';
 import { formatCOP } from '@/lib/format-currency';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
@@ -27,12 +28,14 @@ export interface ProductQuickViewDrawerProps {
   product: ProductDto;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  trigger: ReactElement;
 }
 
 export function ProductQuickViewDrawer({
   product,
   open,
   onOpenChange,
+  trigger,
 }: ProductQuickViewDrawerProps) {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
@@ -85,9 +88,10 @@ export function ProductQuickViewDrawer({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetTrigger asChild>{trigger}</SheetTrigger>
       <SheetContent
         side="right"
-        className="flex w-full max-w-full flex-col overflow-y-auto p-5 sm:max-w-md sm:p-6"
+        className="flex w-full max-w-full flex-col overflow-y-auto p-4 max-sm:top-auto max-sm:h-auto max-sm:max-h-[90dvh] max-sm:rounded-t-3xl max-sm:rounded-bl-none max-sm:border-t max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:data-[state=closed]:slide-out-to-bottom max-sm:data-[state=open]:slide-in-from-bottom sm:max-w-md sm:p-6"
       >
         <SheetHeader className="space-y-1.5 pr-8 text-left">
           <button
@@ -97,7 +101,7 @@ export function ProductQuickViewDrawer({
           >
             {product.category}
           </button>
-          <SheetTitle className="font-serif text-2xl font-semibold leading-[1.2] text-[#1B1C1B]">
+          <SheetTitle className="font-display text-2xl leading-tight text-primary">
             {product.name}
           </SheetTitle>
           <SheetDescription className="text-xs leading-[1.45] text-[#424844] break-words">
@@ -106,7 +110,7 @@ export function ProductQuickViewDrawer({
         </SheetHeader>
 
         <div className="mt-4 flex flex-1 flex-col gap-4">
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[2px] border border-[#C2C8C2] bg-[#EFEEEB]">
+          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border bg-surface-frame">
             <img
               src={product.imageUrl}
               alt={product.name}
@@ -135,7 +139,7 @@ export function ProductQuickViewDrawer({
             {product.description}
           </p>
 
-          <div className="rounded-[2px] border border-[#C2C8C2] bg-[#F5F3F1] p-3 text-xs">
+          <div className="rounded-2xl border bg-surface-panel p-3 text-sm">
             <p className="font-semibold uppercase tracking-[0.06em] text-[#1B1C1B]">
               Ingredientes activos
             </p>
@@ -159,7 +163,7 @@ export function ProductQuickViewDrawer({
           <div className="space-y-3">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <div
-                className="inline-flex w-fit items-center rounded-[2px] border border-[#C2C8C2] bg-white"
+                className="inline-flex w-fit items-center rounded-full border bg-card"
                 role="group"
                 aria-label="Seleccionar cantidad en vista rápida"
               >

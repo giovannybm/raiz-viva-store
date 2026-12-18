@@ -18,6 +18,7 @@ import { createAppStore } from '@/store';
 import type { CartIntentItem } from '@/store/cart-persistence';
 import {
   CHECKOUT_STORAGE_KEY,
+  loadPersistedCheckout,
   type PersistedCheckoutDraft,
 } from '@/store/checkout-persistence';
 import { fetchCatalog } from '@/store/slices/catalog.slice';
@@ -249,12 +250,22 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
     expect(
       within(dialog).getByText(/ingresa tu nombre completo/i),
     ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/nombre completo/i)).toHaveFocus();
     expect(
       within(dialog).queryByText('Verifica antes de confirmar'),
     ).not.toBeInTheDocument();
 
-    // Complete Step 1 and advance to Step 2 Backdrop
+    // Complete Step 1, including the controlled Radix installment select.
     await fillStep1Form(user, dialog);
+    const installments = within(dialog).getByRole('combobox', { name: /cuotas/i });
+    await user.click(installments);
+    await user.click(await screen.findByRole('option', { name: '3 cuotas' }));
+    await user.type(within(dialog).getByLabelText(/código postal/i), '110221');
+    expect(loadPersistedCheckout()).toMatchObject({
+      customer: { fullName: 'María Camila Rojas' },
+      delivery: { department: 'Cundinamarca', postalCode: '110221' },
+      installments: 3,
+    });
     await user.click(
       within(dialog).getByRole('button', { name: /continuar al resumen/i }),
     );
@@ -282,18 +293,86 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
 
     unmount();
 
-    // Verify Sandbox accordion is hidden when VITE_PAYMENT_ENV=production
+    // Simulate a fresh mount from disk in production: no raw card or legal consent is restored.
     vi.stubEnv('VITE_PAYMENT_ENV', 'production');
-    renderCheckoutApp();
+    renderCheckoutApp({ preloadedCheckout: loadPersistedCheckout() });
     await user.click(
       screen.getByRole('button', { name: /pagar con tarjeta de crédito/i }),
     );
-    const prodDialog = await screen.findByRole('dialog');
-    expect(
-      within(prodDialog).queryByRole('button', {
-        name: /tarjetas de prueba \(sandbox\)/i,
-      }),
-    ).not.toBeInTheDocument();
+    const prodDialog = within(await screen.findByRole('dialog'));
+    expect(prodDialog.queryByRole('button', {
+      name: /tarjetas de prueba \(sandbox\)/i,
+    })).not.toBeInTheDocument();
+    expect(prodDialog.getByLabelText(/nombre completo/i)).toHaveValue('María Camila Rojas');
+    expect(prodDialog.getByRole('combobox', { name: /departamento/i })).toHaveTextContent('Cundinamarca');
+    expect(prodDialog.getByRole('combobox', { name: /cuotas/i })).toHaveTextContent('3 cuotas');
+    expect(prodDialog.getByLabelText(/código postal/i)).toHaveValue('110221');
+    expect(prodDialog.getByLabelText(/número de tarjeta/i)).toHaveValue('');
+    expect(prodDialog.getByLabelText(/cvc/i)).toHaveValue('');
+    expect(await prodDialog.findByRole('checkbox', { name: /acepto los términos/i })).not.toBeChecked();
+  });
+
+  it('focuses invalid Radix, card and legal controls in order, and blocks until both consents are given', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith('/checkout/acceptance')
+        ? jsonResponse(ACCEPTANCE_TOKENS)
+        : jsonResponse({ items: [TEST_PRODUCT] }),
+    ));
+    const user = userEvent.setup();
+    renderCheckoutApp({
+      preloadedCheckout: {
+        step: 1,
+        customer: buildCheckoutResult().customer,
+        delivery: { address: 'Calle 85 # 12-34', city: 'Bogotá', department: '' },
+        installments: 1,
+        maskedCard: null,
+        idempotencyKey: SEED_IDEMPOTENCY_KEY,
+        activeTransactionId: null,
+      },
+    });
+    await user.click(screen.getByRole('button', { name: /pagar con tarjeta de crédito/i }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const submit = dialog.getByRole('button', { name: /continuar al resumen/i });
+    const department = dialog.getByRole('combobox', { name: /departamento/i });
+    const terms = await dialog.findByRole('checkbox', { name: /acepto los términos/i });
+    const personal = dialog.getByRole('checkbox', { name: /autorizo el tratamiento/i });
+    const cardNumber = dialog.getByLabelText(/número de tarjeta/i);
+
+    await user.click(submit);
+    expect(department).toHaveFocus();
+    expect(department).toHaveAccessibleDescription(/selecciona un departamento/i);
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('option', { name: 'Cundinamarca' }));
+    expect(department).not.toHaveAccessibleDescription();
+
+    const postalCode = dialog.getByLabelText(/código postal/i);
+    await user.type(postalCode, '1'.repeat(21));
+    await user.click(submit);
+    expect(postalCode).toHaveFocus();
+    expect(postalCode).toHaveAccessibleDescription(/no puede superar 20 caracteres/i);
+    await user.clear(postalCode);
+    await user.type(postalCode, ' '.repeat(21));
+
+    await user.type(cardNumber, '4242424242424241');
+    expect(cardNumber).toHaveValue('4242 4242 4242 4241');
+    await user.click(submit);
+    expect(cardNumber).toHaveFocus();
+    expect(cardNumber).toHaveAccessibleDescription(/número de tarjeta válido/i);
+
+    await user.click(dialog.getByRole('button', { name: /tarjetas de prueba \(sandbox\)/i }));
+    await user.click(dialog.getByRole('button', { name: /aprobada •••• 4242/i }));
+    expect(cardNumber).not.toHaveAccessibleDescription();
+    await user.click(submit);
+    expect(terms).toHaveFocus();
+    await user.click(terms);
+    await user.click(submit);
+    expect(personal).toHaveFocus();
+    expect(personal).toHaveAccessibleDescription(/debes aceptar los términos/i);
+    expect(dialog.queryByText('Verifica antes de confirmar')).not.toBeInTheDocument();
+
+    await user.click(personal);
+    await user.click(submit);
+    expect(await dialog.findByText('Verifica antes de confirmar')).toBeInTheDocument();
   });
 
   it('completes APPROVED checkout with strict PCI isolation, clears cart/storage, and refreshes catalog', async () => {
@@ -1006,6 +1085,11 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
       }),
     ).toBeInTheDocument();
     expect(acceptanceCalls).toBe(2);
+
+    // The sandbox help precedes the customer fields and remains keyboard-accessible.
+    const helper = within(dialog).getByRole('button', { name: /tarjetas de prueba \(sandbox\)/i });
+    const nameField = within(dialog).getByLabelText(/nombre completo/i);
+    expect(helper.compareDocumentPosition(nameField) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Exercise both SandboxCardHelper quick-fill buttons and assert PCI isolation
     await user.click(

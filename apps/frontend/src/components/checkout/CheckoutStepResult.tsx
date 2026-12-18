@@ -66,7 +66,7 @@ export function CheckoutStepResult({
       aria-live="polite"
       className="px-4 py-2 sm:px-6"
     >
-      <div className="mx-auto my-6 max-w-2xl rounded-[4px] border border-[#C2C8C2] bg-white p-4 sm:my-10 sm:p-8">
+      <div className="mx-auto my-6 max-w-2xl rounded-3xl border bg-card p-4 shadow-sm sm:my-10 sm:p-8">
         {state.kind === 'processing' && (
           <div className="flex flex-col items-center py-8 text-center sm:py-12">
             <Loader2
@@ -324,12 +324,12 @@ function ApprovedReceiptView({
   return (
     <div className="space-y-6">
       <div className="flex flex-col items-center text-center">
-        <div className="mb-4 flex size-12 items-center justify-center rounded-full bg-[#DBE5DC] text-[#192F23]">
+        <div className="mb-4 flex size-16 items-center justify-center rounded-full bg-secondary text-primary">
           <CheckCircle2 className="size-6" aria-hidden="true" />
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-2">
-          <Badge className="rounded-[2px] border border-[#192F23]/20 bg-[#DBE5DC] px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.06em] text-[#151D18] hover:bg-[#DBE5DC]">
+          <Badge variant="secondary">
             Confirmado
           </Badge>
           {maskedCard && (
@@ -355,7 +355,7 @@ function ApprovedReceiptView({
       </div>
 
       {/* 2-Column Metadata Strip */}
-      <div className="grid grid-cols-1 gap-4 rounded-[4px] border border-[#C2C8C2] bg-[#F5F3F1] p-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 rounded-2xl border bg-surface-panel p-4 sm:grid-cols-2">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
             Referencia del pedido
@@ -383,7 +383,7 @@ function ApprovedReceiptView({
           Detalle del comprobante
         </h3>
 
-        <ul className="divide-y divide-[#C2C8C2] rounded-[4px] border border-[#C2C8C2] bg-white px-4">
+        <ul className="divide-y divide-border rounded-2xl border bg-card px-3 sm:px-4">
           {result.items.map((item) => (
             <li
               key={item.productId}
@@ -444,7 +444,7 @@ function ApprovedReceiptView({
       {/* Delivery Summary */}
       <section
         aria-labelledby="receipt-delivery-heading"
-        className="rounded-[4px] border border-[#C2C8C2] bg-[#FAF9F7] p-4"
+        className="rounded-2xl border bg-background p-4"
       >
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">

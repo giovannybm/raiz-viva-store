@@ -48,7 +48,7 @@ function ProductDetailSkeleton() {
       <Skeleton className="mb-6 h-4 w-56" />
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:gap-12">
         <div className="space-y-4">
-          <Skeleton className="aspect-[4/5] w-full rounded-[4px]" />
+          <Skeleton className="aspect-square w-full rounded-3xl" />
           <div className="flex gap-2">
             <Skeleton className="h-6 w-24" />
             <Skeleton className="h-6 w-28" />
@@ -298,7 +298,7 @@ export function ProductDetailPage() {
   return (
     <div>
       {/* Stitch Breadcrumb & Back Link Bar */}
-      <div className="border-b border-[#C2C8C2] bg-[#F5F3F1]">
+      <div className="border-b bg-surface-panel">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
           <nav
             aria-label="Ruta de navegación"
@@ -326,7 +326,7 @@ export function ProductDetailPage() {
 
           <Link
             to="/"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B1C1B] transition-colors duration-150 hover:text-[#192F23] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2"
+            className="hidden items-center gap-1.5 text-xs font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
             <span>Volver al listado</span>
@@ -335,26 +335,25 @@ export function ProductDetailPage() {
       </div>
 
       <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-start lg:gap-12">
-          <div className="space-y-4">
-            <div className="aspect-[4/5] w-full overflow-hidden rounded-[2px] border border-[#C2C8C2] bg-[#EFEEEB]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start lg:gap-12">
+          <div className="min-w-0 space-y-4">
+            <div className="aspect-[4/3] w-full overflow-hidden rounded-3xl border bg-surface-frame lg:aspect-square">
               <img
                 src={galleryPrimary}
-                alt={product.name}
+                alt={galleryPrimary === product.imageUrl ? product.name : 'Mesa de boticario natural Raíz Viva'}
                 className="h-full w-full object-cover"
               />
             </div>
 
             {/* Stitch 3-tile gallery strip: product photo, apothecary scene, lot traceability tile */}
-            <div className="grid grid-cols-3 gap-3 sm:gap-4">
+            <div className="grid grid-cols-[4.25rem_4.25rem_minmax(0,1fr)] gap-2 sm:grid-cols-3 sm:gap-4">
               <button
                 type="button"
                 onClick={() => setActiveImage(product.imageUrl)}
                 aria-label="Vista principal del producto"
-                className={`aspect-square overflow-hidden rounded-[2px] border bg-[#F5F3F1] transition-colors duration-150 cursor-pointer ${
-                  galleryPrimary === product.imageUrl
-                    ? 'border-[#192F23] ring-1 ring-[#192F23]'
-                    : 'border-[#C2C8C2] hover:border-[#1B1C1B]'
+                aria-pressed={galleryPrimary === product.imageUrl}
+                className={`aspect-square cursor-pointer overflow-hidden rounded-xl border bg-surface-panel focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+                  galleryPrimary === product.imageUrl ? 'border-primary ring-1 ring-primary' : 'hover:border-primary'
                 }`}
               >
                 <img
@@ -368,10 +367,9 @@ export function ProductDetailPage() {
                 type="button"
                 onClick={() => setActiveImage(apothecarySceneUrl)}
                 aria-label="Vista de boticario natural"
-                className={`aspect-square overflow-hidden rounded-[2px] border bg-[#F5F3F1] transition-colors duration-150 cursor-pointer ${
-                  galleryPrimary === apothecarySceneUrl
-                    ? 'border-[#192F23] ring-1 ring-[#192F23]'
-                    : 'border-[#C2C8C2] hover:border-[#1B1C1B]'
+                aria-pressed={galleryPrimary === apothecarySceneUrl}
+                className={`aspect-square cursor-pointer overflow-hidden rounded-xl border bg-surface-panel focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+                  galleryPrimary === apothecarySceneUrl ? 'border-primary ring-1 ring-primary' : 'hover:border-primary'
                 }`}
               >
                 <img
@@ -381,7 +379,7 @@ export function ProductDetailPage() {
                 />
               </button>
 
-              <div className="flex aspect-square flex-col justify-between overflow-hidden rounded-[2px] border border-[#C2C8C2] bg-[#F5F3F1] p-2.5 sm:p-4">
+              <div className="flex min-w-0 flex-col justify-between gap-1 rounded-xl border bg-secondary p-2 text-primary sm:p-4">
                 <span className="font-mono text-[10px] uppercase tracking-[0.05em] text-[#424844] sm:text-[11px] sm:tracking-[0.06em]">
                   Trazabilidad
                 </span>
@@ -410,16 +408,16 @@ export function ProductDetailPage() {
             )}
           </div>
 
-        <div className="flex flex-col gap-6">
+        <div className="flex min-w-0 flex-col gap-5 lg:gap-6">
           <div className="space-y-3">
             <button
               type="button"
               onClick={handleCategoryClick}
-              className="block text-left text-xs font-semibold uppercase tracking-[0.06em] text-[#424844] underline-offset-4 transition-colors duration-150 hover:text-[#192F23] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 cursor-pointer"
+              className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-secondary px-4 text-left text-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {product.category}
             </button>
-            <h1 className="font-serif text-[28px] font-semibold leading-[1.15] text-[#1B1C1B] sm:text-4xl">
+            <h1 className="text-balance font-display text-3xl leading-tight tracking-tight text-primary sm:text-5xl">
               {product.name}
             </h1>
             <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -433,8 +431,8 @@ export function ProductDetailPage() {
             </div>
           </div>
 
-          <div className="flex items-baseline gap-3 border-y border-[#C2C8C2] py-4">
-            <p className="font-mono text-2xl font-normal text-[#1B1C1B] tabular-nums">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-2xl border bg-surface-panel p-4">
+            <p className="font-mono text-2xl font-semibold text-primary tabular-nums">
               {formatCOP(product.priceCents)}
             </p>
             <span className="text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
@@ -449,7 +447,7 @@ export function ProductDetailPage() {
           <div className="space-y-3">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <div
-                className="inline-flex w-fit items-center rounded-[2px] border border-[#C2C8C2] bg-white"
+                className="inline-flex w-fit items-center rounded-full border bg-card"
                 role="group"
                 aria-label="Seleccionar cantidad"
               >
@@ -487,7 +485,7 @@ export function ProductDetailPage() {
               <Button
                 type="button"
                 size="lg"
-                className="w-full flex-1"
+                className="min-h-12 w-full flex-1 whitespace-normal"
                 disabled={isDisabled}
                 onClick={handleAddToCart}
               >
@@ -542,7 +540,7 @@ export function ProductDetailPage() {
         {relatedProducts.length > 0 && (
           <section
             aria-labelledby="related-products-heading"
-            className="mt-12 border-t border-[#C2C8C2] pt-10"
+            className="mt-12 border-t pt-8"
           >
             <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
               <div className="space-y-1">
@@ -551,7 +549,7 @@ export function ProductDetailPage() {
                 </p>
                 <h2
                   id="related-products-heading"
-                  className="font-serif text-2xl font-semibold leading-[1.2] text-[#1B1C1B] sm:text-3xl"
+                  className="font-display text-2xl leading-tight text-primary sm:text-3xl"
                 >
                   Productos relacionados
                 </h2>
@@ -572,7 +570,7 @@ export function ProductDetailPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 min-[440px]:grid-cols-2 lg:grid-cols-3 lg:gap-6">
               {relatedProducts.map((related) => (
                 <ProductCard key={related.id} product={related} />
               ))}

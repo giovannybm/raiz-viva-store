@@ -25,7 +25,7 @@ export function FreeShippingBanner({
 
   return (
     <div
-      className="rounded-[4px] border border-[#C2C8C2] bg-[#F5F3F1] p-4"
+      className="rounded-2xl border border-primary/15 bg-secondary p-4 text-primary"
       role="status"
       aria-live="polite"
     >
@@ -42,13 +42,13 @@ export function FreeShippingBanner({
           />
         )}
         <div className="min-w-0 flex-1 space-y-2">
-          <p className="text-sm font-medium leading-[1.4] text-[#1B1C1B]">
+          <p className="text-sm font-semibold leading-snug">
             {qualifiesForFreeShipping
               ? '¡Tienes envío ecológico gratis en este pedido!'
               : `Te faltan ${formatCOP(remainingForFreeShippingCents)} para obtener envío ecológico gratis`}
           </p>
           <div
-            className="h-2 w-full overflow-hidden rounded-full bg-[#DBE5DC]"
+            className="h-2 w-full overflow-hidden rounded-full bg-card/80"
             role="progressbar"
             aria-label="Progreso para envío ecológico gratis"
             aria-valuemin={0}
@@ -56,7 +56,7 @@ export function FreeShippingBanner({
             aria-valuenow={progressPercent}
           >
             <div
-              className="h-full rounded-full bg-[#2F4538] transition-all duration-150 ease-out"
+              className="h-full rounded-full bg-primary transition-all duration-150 ease-out"
               style={{ width: `${progressPercent}%` }}
             />
           </div>

@@ -1,227 +1,85 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router';
-import { RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { useSearchParams } from 'react-router';
+import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { PRODUCT_CATEGORIES, type ProductCategory } from '@raiz-viva/shared';
-import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
-  resetFilters,
   selectAvailableCertifications,
   selectCatalogFilters,
-  selectHasActiveFilters,
   setCategoryFilter,
   setCertificationFilter,
 } from '@/store/slices/catalog.slice';
 
-export interface CatalogFiltersProps {
-  variant?: 'sidebar' | 'sheet';
-}
+const pillClass = 'inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-full border px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
 
-function FilterFacetList() {
+export function CatalogCategoryFilters() {
   const dispatch = useAppDispatch();
-  const navigate = useNavigate();
-  const filters = useAppSelector(selectCatalogFilters);
-  const certifications = useAppSelector(selectAvailableCertifications);
-  const hasActiveFilters = useAppSelector(selectHasActiveFilters);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { category } = useAppSelector(selectCatalogFilters);
 
-  const handleSelectAllCategories = () => {
-    dispatch(setCategoryFilter(null));
-    void navigate('/');
-  };
-
-  const handleCategoryToggle = (category: ProductCategory) => {
-    const nextCategory = filters.category === category ? null : category;
+  function selectCategory(value: ProductCategory | null) {
+    const nextCategory = category === value ? null : value;
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextCategory) nextParams.set('category', nextCategory);
+    else nextParams.delete('category');
     dispatch(setCategoryFilter(nextCategory));
-    void navigate(
-      nextCategory ? `/?category=${encodeURIComponent(nextCategory)}` : '/',
-    );
-  };
-
-  const handleResetAll = () => {
-    dispatch(resetFilters());
-    void navigate('/');
-  };
-
-  const handleCertificationToggle = (certification: string) => {
-    dispatch(
-      setCertificationFilter(
-        filters.certification === certification ? null : certification,
-      ),
-    );
-  };
+    setSearchParams(nextParams, { preventScrollReset: true });
+  }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
-          Categorías
-        </h3>
-        <div className="flex flex-col gap-1.5" role="group" aria-label="Filtrar por categoría">
-          <button
-            type="button"
-            onClick={handleSelectAllCategories}
-            aria-pressed={filters.category === null}
-            className={cn(
-              'flex min-h-[40px] w-full items-center justify-between rounded-[2px] border px-3 py-2 text-left text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 cursor-pointer',
-              filters.category === null
-                ? 'border-[#192F23] bg-[#192F23] font-semibold text-white'
-                : 'border-transparent bg-transparent text-[#1B1C1B] hover:border-[#C2C8C2] hover:bg-white',
-            )}
-          >
-            <span>Todas las categorías</span>
-          </button>
-
-          {PRODUCT_CATEGORIES.map((category) => {
-            const isSelected = filters.category === category;
-            return (
-              <button
-                key={category}
-                type="button"
-                onClick={() => handleCategoryToggle(category)}
-                aria-pressed={isSelected}
-                className={cn(
-                  'flex min-h-[40px] w-full items-center justify-between rounded-[2px] border px-3 py-2 text-left text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 cursor-pointer',
-                  isSelected
-                    ? 'border-[#192F23] bg-[#192F23] font-semibold text-white'
-                    : 'border-transparent bg-transparent text-[#1B1C1B] hover:border-[#C2C8C2] hover:bg-white',
-                )}
-              >
-                <span>{category}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {certifications.length > 0 && (
-        <>
-          <Separator />
-          <div className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
-              Certificaciones
-            </h3>
-            <div
-              className="flex flex-wrap gap-2"
-              role="group"
-              aria-label="Filtrar por certificación"
-            >
-              {certifications.map((cert) => {
-                const isSelected = filters.certification === cert;
-                return (
-                  <button
-                    key={cert}
-                    type="button"
-                    onClick={() => handleCertificationToggle(cert)}
-                    aria-pressed={isSelected}
-                    className={cn(
-                      'inline-flex min-h-[36px] items-center rounded-[2px] border px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.06em] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 cursor-pointer',
-                      isSelected
-                        ? 'border-[#192F23] bg-[#192F23] text-white'
-                        : 'border-[#C2C8C2] bg-white text-[#1B1C1B] hover:border-[#192F23] hover:text-[#192F23]',
-                    )}
-                  >
-                    {cert}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </>
-      )}
-
-      {hasActiveFilters && (
-        <>
-          <Separator />
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            onClick={handleResetAll}
-          >
-            <RotateCcw className="size-4" aria-hidden="true" />
-            <span>Limpiar filtros</span>
-          </Button>
-        </>
-      )}
+    <div className="-mx-1 flex max-w-full gap-2 overflow-x-auto p-1 sm:flex-wrap sm:overflow-visible" role="group" aria-label="Filtrar por categoría">
+      {[null, ...PRODUCT_CATEGORIES].map((value) => (
+        <button
+          key={value ?? 'all'}
+          type="button"
+          aria-pressed={category === value}
+          onClick={() => selectCategory(value)}
+          className={cn(
+            pillClass,
+            category === value
+              ? 'border-primary bg-primary text-primary-foreground hover:bg-primary-hover'
+              : 'border-border bg-card text-foreground hover:border-primary hover:bg-surface-panel',
+          )}
+        >
+          {value ?? 'Todos'}
+        </button>
+      ))}
     </div>
   );
 }
 
-export function CatalogFilters({ variant = 'sidebar' }: CatalogFiltersProps) {
-  const [open, setOpen] = useState(false);
-  const filters = useAppSelector(selectCatalogFilters);
+export function CatalogCertificationFilters() {
+  const dispatch = useAppDispatch();
+  const { certification } = useAppSelector(selectCatalogFilters);
+  const certifications = useAppSelector(selectAvailableCertifications);
 
-  const activeFacetCount =
-    (filters.category !== null ? 1 : 0) +
-    (filters.certification !== null ? 1 : 0);
-
-  if (variant === 'sheet') {
-    return (
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger asChild>
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-[44px] shrink-0 lg:hidden"
-            aria-label="Abrir filtros del catálogo"
-          >
-            <SlidersHorizontal className="size-4" aria-hidden="true" />
-            <span>Filtros</span>
-            {activeFacetCount > 0 && (
-              <span className="ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#192F23] px-1.5 font-mono text-[11px] font-semibold text-white tabular-nums">
-                {activeFacetCount}
-              </span>
-            )}
-          </Button>
-        </SheetTrigger>
-        <SheetContent side="left" className="w-[85vw] max-w-[340px] overflow-y-auto sm:max-w-sm">
-          <SheetHeader>
-            <SheetTitle>Filtros</SheetTitle>
-            <SheetDescription>
-              Refina el catálogo por categoría botánica y certificaciones.
-            </SheetDescription>
-          </SheetHeader>
-
-          <div className="py-2">
-            <FilterFacetList />
-          </div>
-
-          <SheetFooter>
-            <Button
-              type="button"
-              className="w-full"
-              onClick={() => setOpen(false)}
-            >
-              Aplicar filtros
-            </Button>
-          </SheetFooter>
-        </SheetContent>
-      </Sheet>
-    );
-  }
+  if (certifications.length === 0) return null;
 
   return (
-    <aside
-      aria-label="Filtros del catálogo"
-      className="hidden w-[260px] shrink-0 lg:block"
-    >
-      <div className="sticky top-24 rounded-[4px] border border-[#C2C8C2] bg-[#F5F3F1] p-6">
-        <h2 className="mb-4 font-serif text-2xl font-semibold leading-[1.2] text-[#1B1C1B]">
-          Filtros
-        </h2>
-        <FilterFacetList />
+    <details className="group min-w-0 open:basis-full">
+      <summary className={cn(pillClass, 'w-fit max-w-full list-none gap-2 text-primary [&::-webkit-details-marker]:hidden', certification ? 'border-primary bg-secondary' : 'border-border bg-card hover:border-primary')}>
+        <SlidersHorizontal className="size-4 shrink-0" aria-hidden="true" />
+        Certificaciones{certification && `: ${certification}`}
+        <ChevronDown className="size-4 shrink-0 group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="mt-3 flex flex-wrap gap-2 rounded-2xl border bg-surface-panel p-3" role="group" aria-label="Filtrar por certificación">
+        {certifications.map((cert) => (
+          <button
+            key={cert}
+            type="button"
+            aria-pressed={certification === cert}
+            onClick={() => dispatch(setCertificationFilter(certification === cert ? null : cert))}
+            className={cn(
+              pillClass, 'max-w-full shrink text-left',
+              certification === cert
+                ? 'border-primary bg-secondary text-primary'
+                : 'border-border bg-card text-muted-foreground hover:border-primary hover:text-primary',
+            )}
+          >
+            {cert}
+          </button>
+        ))}
       </div>
-    </aside>
+    </details>
   );
 }

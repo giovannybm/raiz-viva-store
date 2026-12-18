@@ -70,14 +70,14 @@ export class CheckoutController {
   @ApiHeader({
     name: 'Idempotency-Key',
     required: true,
-    description: 'Client-generated UUIDv4 identifying a single checkout attempt',
-    schema: { type: 'string', format: 'uuid' },
+    description: 'UUID v4 único por intento. Reutilízalo solo para repetir exactamente la misma solicitud; usa uno nuevo para otro intento.',
+    schema: { type: 'string', format: 'uuid', example: '8b0f2345-3d0d-4dd1-92bc-152723b42d90' },
   })
-  @ApiOperation({ summary: 'Place a checkout with server-calculated totals and a tokenized card' })
-  @ApiCreatedResponse({ description: 'Persisted checkout with the latest payment and delivery status' })
+  @ApiOperation({ summary: 'Crear un intento de compra con tarjeta tokenizada', description: 'Calcula los totales en el servidor y procesa el pago. Un 201 puede contener estado APPROVED, PENDING u otro estado terminal; revisa el campo status. No envíes datos de tarjeta sin tokenizar.' })
+  @ApiCreatedResponse({ description: 'Compra persistida con el último estado de pago y entrega; 201 no implica necesariamente pago aprobado.' })
   @ApiBadRequestResponse({ description: 'Invalid checkout payload or Idempotency-Key header' })
   @ApiNotFoundResponse({ description: 'A product was not found' })
-  @ApiConflictResponse({ description: 'Insufficient stock or conflicting Idempotency-Key reuse' })
+  @ApiConflictResponse({ description: 'Stock insuficiente o reutilización de clave con otros datos. Si details.compensationStatus es COMPENSATION_PENDING, el pago requiere conciliación manual: no iniciar un nuevo cobro automáticamente.' })
   @ApiBadGatewayResponse({ description: 'Payment gateway unavailable or returned inconsistent transaction details' })
   async checkout(
     @Req() req: CheckoutHttpRequest,
@@ -93,7 +93,7 @@ export class CheckoutController {
 
   @Get('acceptance')
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Get payment terms and personal data authorization' })
+  @ApiOperation({ summary: 'Consultar términos de pago y autorización de datos personales', description: 'Obtén los dos tokens y presenta los enlaces correspondientes antes de solicitar la aceptación del cliente.' })
   @ApiOkResponse({
     description: 'Payment acceptance tokens and legal document links',
     schema: {

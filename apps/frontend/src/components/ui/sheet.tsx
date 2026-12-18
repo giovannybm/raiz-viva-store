@@ -58,11 +58,11 @@ function SheetContent({
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(
-          'fixed inset-y-0 z-50 flex h-full w-[85vw] max-w-sm flex-col gap-4 bg-[#FAF9F7] p-6 text-[#1B1C1B] shadow-lg transition ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:duration-[280ms] data-[state=closed]:duration-[180ms]',
+          'fixed inset-y-0 z-50 flex h-full w-[85vw] max-w-sm flex-col gap-4 bg-card p-6 text-foreground shadow-lg transition ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:duration-[280ms] data-[state=closed]:duration-[180ms]',
           side === 'left' &&
-            'left-0 rounded-r-[6px] border-r border-[#C2C8C2] data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left',
+            'left-0 rounded-r-3xl border-r border-border data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left',
           side === 'right' &&
-            'right-0 rounded-l-[6px] border-l border-[#C2C8C2] data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right',
+            'right-0 rounded-l-3xl border-l border-border data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right',
           className,
         )}
         {...props}
@@ -70,7 +70,7 @@ function SheetContent({
         {children}
         <SheetPrimitive.Close
           aria-label="Cerrar"
-          className="absolute right-3 top-3 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[2px] text-[#424844] transition-colors duration-150 hover:bg-[#F5F3F1] hover:text-[#1B1C1B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2 disabled:pointer-events-none cursor-pointer"
+          className="absolute right-3 top-3 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-surface-panel hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none cursor-pointer"
         >
           <X className="size-5" aria-hidden="true" />
           <span className="sr-only">Cerrar</span>

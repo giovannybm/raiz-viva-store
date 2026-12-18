@@ -649,6 +649,19 @@ export function CheckoutModal() {
     navigate('/');
   }, [dispatch, navigate, wipeEphemeralCardState]);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const stepContentRef = useRef<HTMLDivElement>(null);
+  const previousStepRef = useRef(step);
+
+  useEffect(() => {
+    const previousStep = previousStepRef.current;
+    previousStepRef.current = step;
+    if (isOpen && step !== previousStep) {
+      dialogRef.current?.scrollTo?.({ top: 0, behavior: 'instant' });
+      stepContentRef.current?.focus({ preventScroll: true });
+    }
+  }, [isOpen, step]);
+
   const showEmptyCartGuard =
     step !== 3 &&
     hydratedItems.length === 0 &&
@@ -658,6 +671,7 @@ export function CheckoutModal() {
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogContent
+        ref={dialogRef}
         showCloseButton={false}
         onInteractOutside={(event) => {
           if (isProcessing) {
@@ -669,15 +683,14 @@ export function CheckoutModal() {
             event.preventDefault();
           }
         }}
-        className="h-[100dvh] w-full max-w-full gap-0 overflow-x-hidden overflow-y-auto rounded-none border-0 bg-[#FAF9F7] p-0 lg:h-auto lg:max-h-[92vh] lg:max-w-5xl lg:rounded-[6px] lg:border lg:border-[#C2C8C2]"
+        className="block h-dvh w-full max-w-full overflow-y-auto overscroll-contain scroll-pt-20 rounded-none border-0 bg-background p-0 lg:h-auto lg:max-h-[92dvh] lg:w-[calc(100%-2rem)] lg:max-w-6xl lg:rounded-3xl lg:border"
       >
         <DialogTitle className="sr-only">Checkout Raíz Viva</DialogTitle>
         <DialogDescription className="sr-only">
           Flujo de pago con tarjeta de crédito en 3 pasos
         </DialogDescription>
 
-        {/* Sticky Editorial Top Bar */}
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-[#C2C8C2] bg-white px-4 sm:h-16 sm:px-6">
+        <header className="sticky top-0 z-20 grid h-14 grid-cols-[1fr_auto_1fr] items-center gap-1 border-b bg-card px-3 sm:h-16 sm:px-6">
           <div className="flex min-w-0 items-center">
             {step === 1 && (
               <Button
@@ -732,12 +745,10 @@ export function CheckoutModal() {
               )}
           </div>
 
-          <span className="font-serif text-lg font-semibold uppercase tracking-[0.12em] text-[#1B1C1B] sm:text-xl">
-            RAÍZ VIVA
-          </span>
+          <span className="font-display text-xl tracking-tight text-primary sm:text-2xl">raíz viva</span>
 
           <div
-            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]"
+            className="flex items-center justify-self-end gap-1.5 rounded-full bg-secondary px-2.5 py-2 text-xs font-semibold text-primary"
             aria-label="Pago cifrado TLS"
           >
             <Lock
@@ -750,10 +761,10 @@ export function CheckoutModal() {
 
         <CheckoutProgressBar currentStep={step} />
 
-        <div className="min-w-0 flex-1">
+        <div ref={stepContentRef} tabIndex={-1} className="min-w-0 focus:outline-none">
           {showEmptyCartGuard ? (
             <div className="px-4 py-10 sm:px-6">
-              <div className="mx-auto flex max-w-lg flex-col items-center rounded-[4px] border border-[#C2C8C2] bg-white px-6 py-12 text-center">
+              <div className="mx-auto flex max-w-lg flex-col items-center rounded-3xl border bg-card px-6 py-12 text-center">
                 <div className="mb-4 flex size-12 items-center justify-center rounded-full bg-[#F5F3F1] text-[#192F23]">
                   <ShoppingBag className="size-6" aria-hidden="true" />
                 </div>

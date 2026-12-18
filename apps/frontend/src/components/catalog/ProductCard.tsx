@@ -62,10 +62,10 @@ export function ProductCard({ product }: ProductCardProps) {
 
   return (
     <>
-      <Card className="group flex h-full min-w-0 flex-col overflow-hidden bg-white transition-colors duration-150 hover:border-[#192F23]/50">
+      <Card className="group flex h-full min-w-0 flex-col overflow-hidden rounded-3xl border-border bg-card p-2 shadow-sm transition-shadow hover:shadow-md">
         <Link
           to={productHref}
-          className="relative block aspect-[4/5] w-full overflow-hidden border-b border-[#C2C8C2] bg-[#EFEEEB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#192F23]"
+          className="relative block aspect-[4/3] w-full overflow-hidden rounded-2xl bg-surface-frame focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <img
             src={product.imageUrl}
@@ -78,39 +78,39 @@ export function ProductCard({ product }: ProductCardProps) {
           </div>
         </Link>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 lg:p-5">
+        <div className="flex min-w-0 flex-1 flex-col gap-2 px-2 pb-2 pt-3 sm:px-4 sm:pb-4">
           <div className="min-w-0 space-y-1.5">
             <button
               type="button"
               onClick={handleCategoryClick}
-              className="block max-w-full truncate text-left text-xs font-semibold uppercase tracking-[0.06em] text-[#424844] underline-offset-4 transition-colors hover:text-[#192F23] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] cursor-pointer"
+              className="max-w-full cursor-pointer rounded-full bg-secondary px-2.5 py-1 text-left text-xs font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {product.category}
             </button>
 
-            <h2 className="font-serif text-xl font-semibold leading-[1.2] text-[#1B1C1B]">
+            <h2 className="font-display text-lg leading-tight text-foreground sm:text-xl">
               <Link
                 to={productHref}
-                className="line-clamp-2 break-words rounded-[2px] transition-colors duration-150 hover:text-[#192F23] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] focus-visible:ring-offset-2"
+                className="block wrap-break-word rounded-sm hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 {product.name}
               </Link>
             </h2>
           </div>
 
-          <p className="line-clamp-2 break-words text-xs leading-[1.45] text-[#424844]">
+          <p className="line-clamp-2 wrap-break-word text-sm text-muted-foreground">
             {product.presentation}
           </p>
 
           <div className="mt-auto space-y-2.5 pt-2">
-            <p className="font-mono text-base font-normal text-[#1B1C1B] tabular-nums">
+            <p className="font-mono text-base font-semibold text-primary tabular-nums">
               {formatCOP(product.priceCents)}
             </p>
 
             <div className="flex flex-col gap-2">
               <Button
                 type="button"
-                className="min-h-[44px] w-full sm:min-h-10"
+                className="min-h-11 w-full whitespace-normal px-2 sm:px-4"
                 disabled={isDisabled}
                 onClick={handleAddToCart}
               >
@@ -118,31 +118,27 @@ export function ProductCard({ product }: ProductCardProps) {
                 <span>{isOutOfStock ? 'Agotado' : 'Agregar al carrito'}</span>
               </Button>
 
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-[44px] w-full sm:min-h-9"
-                onClick={() => setQuickViewOpen(true)}
-              >
-                <Eye className="size-4 shrink-0" aria-hidden="true" />
-                <span>Vista rápida</span>
-              </Button>
+              <ProductQuickViewDrawer
+                product={product}
+                open={quickViewOpen}
+                onOpenChange={setQuickViewOpen}
+                trigger={(
+                  <Button type="button" variant="outline" className="min-h-11 w-full whitespace-normal px-2 sm:px-4">
+                    <Eye className="size-4 shrink-0" aria-hidden="true" />
+                    <span>Vista rápida</span>
+                  </Button>
+                )}
+              />
             </div>
 
             {isAtStockLimit && (
-              <p className="text-xs text-[#424844]" role="status">
+              <p className="text-xs text-muted-foreground" role="status">
                 Máximo disponible en inventario ({product.stock} uds.)
               </p>
             )}
           </div>
         </div>
       </Card>
-
-      <ProductQuickViewDrawer
-        product={product}
-        open={quickViewOpen}
-        onOpenChange={setQuickViewOpen}
-      />
     </>
   );
 }

@@ -18,7 +18,11 @@ createRoot(rootElement).render(
     <Provider store={store}>
       <BrowserRouter>
         <App />
-        <Toaster position="bottom-right" richColors />
+        <Toaster
+          position="bottom-right"
+          richColors
+          toastOptions={{ classNames: { toast: '!rounded-2xl !font-sans', actionButton: '!rounded-full !bg-primary !text-primary-foreground' } }}
+        />
       </BrowserRouter>
     </Provider>
   </StrictMode>,

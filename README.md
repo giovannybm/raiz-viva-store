@@ -1,4 +1,4 @@
-# Raíz Viva — Tienda Naturista
+# Raíz Viva — Tienda Naturista (`raiz-viva-store`)
 
 Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural products store (*tienda naturista*), built with **React 19 + Vite + Redux Toolkit + shadcn/ui**, **NestJS + Prisma 7 + PostgreSQL 17**, and a **Clean / Hexagonal Architecture** with Railway Oriented Programming (`Result<T, E>`).
 
@@ -13,6 +13,11 @@ Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural p
 │   └── shared/         # @raiz-viva/shared dual CJS/ESM DTOs, Zod schemas, enums & COP constants
 ├── docs/
 │   └── database-erd.md # Complete relational data dictionary & Mermaid ERD
+├── infra/
+│   ├── k8s/            # Kustomize manifests (PostgreSQL 17, NestJS API, React SPA, Traefik OWASP headers)
+│   ├── argocd/         # Argo CD GitOps Application & Ingress
+│   └── terraform/      # Cloudflare Zero Trust Tunnel & DNS as Code
+├── .github/workflows/  # CI (tests >=80%, Trivy, Terraform validate) & GitOps ARM64 CD
 └── docker-compose.yml  # Local PostgreSQL 17 Alpine database with pg_isready healthcheck
 ```
 
@@ -68,6 +73,14 @@ Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural p
 | `pnpm db:seed` | Runs idempotent `upsert` seed for the 10 Raíz Viva natural products |
 | `pnpm db:reset` | Resets the database, re-applies migrations, and re-seeds |
 
+## Live Deployment & Cloud Infrastructure (IaC)
+
+Deployed on **Oracle Cloud Infrastructure (OCI ARM64)** running **k3s + Traefik + Argo CD (GitOps)** behind **Cloudflare Zero Trust Tunnel** (zero public ports exposed, TLS 1.3 + OWASP security headers):
+
+- **Storefront (Frontend SPA):** [https://raizviva.giobadillo.dev](https://raizviva.giobadillo.dev)
+- **Public Swagger / OpenAPI Docs:** [https://api.giobadillo.dev/api/docs](https://api.giobadillo.dev/api/docs) (OpenAPI JSON for Postman: [https://api.giobadillo.dev/api/docs-json](https://api.giobadillo.dev/api/docs-json))
+- **API Health Check:** [https://api.giobadillo.dev/api/v1/health](https://api.giobadillo.dev/api/v1/health)
+
 ## Local Endpoints
 
 - **Frontend SPA:** [http://localhost:5173](http://localhost:5173)
@@ -94,7 +107,7 @@ After starting, migrating, and seeding the local PostgreSQL 17 database as shown
 
 ### Backend — Jest 30, Supertest, PostgreSQL 17
 
-**Test Suites: 22 passed, 22 total** (including five Supertest E2E suites) · **Tests: 226 passed, 226 total**
+**Test Suites: 22 passed, 22 total** (including five PostgreSQL E2E suites using Supertest) · **Tests: 227 passed, 227 total**
 
 | Metric | Measured | Covered / Total |
 |--------|---------:|----------------:|
@@ -107,14 +120,14 @@ Coverage excludes test files, generated Prisma code (`src/generated/**`), bootst
 
 ### Frontend — Vitest 5, React Testing Library, V8
 
-**Test Files: 11 passed (11)** · **Tests: 79 passed (79)**
+**Test Files: 11 passed (11)** · **Tests: 80 passed (80)**
 
 | Metric | Measured | Covered / Total |
 |--------|---------:|----------------:|
-| Statements | 86.13% | 1087/1262 |
-| Branches | 84% | 851/1013 |
-| Functions | 82.29% | 251/305 |
-| Lines | 86.23% | 1065/1235 |
+| Statements | 86.66% | 1066/1230 |
+| Branches | 84.73% | 844/996 |
+| Functions | 83.6% | 255/305 |
+| Lines | 86.84% | 1043/1201 |
 
 Coverage excludes spec files and test helpers (`src/test/**`), bootstrap (`src/main.tsx`), Vite declarations (`src/vite-env.d.ts`), and copy-owned Radix wrappers (`src/components/ui/**`).
 
@@ -123,7 +136,7 @@ Coverage excludes spec files and test helpers (`src/test/**`), bootstrap (`src/m
 - **Hexagonal domain purity:** the backend domain has no NestJS or Prisma imports.
 - **Payment integrity:** SHA-256 transaction signatures and timing-safe verification of webhook checksums.
 - **Retry behavior:** clock-injectable exponential backoff with full jitter and a 20-second checkout polling deadline.
-- **Concurrent settlement:** PostgreSQL tests race two checkouts for `stock = 1`. A `CHECK (stock >= 0)` constraint and `SAVEPOINT` rollback protect inventory; an approved payment without sufficient stock is flagged for manual reconciliation.
+- **Concurrent settlement:** Supertest sends two distinct checkouts for `stock = 1` and confirms both contend for the same PostgreSQL row. One checkout succeeds and the other returns `409 INSUFFICIENT_STOCK` with a persisted manual reconciliation case. Final stock is zero; the `CHECK (stock >= 0)` constraint and `SAVEPOINT` rollback protect inventory.
 - **Idempotency:** replaying the same `Idempotency-Key` with the same payload returns the prior result; reusing the key with a different payload returns `409`.
 - **Card-data isolation:** the browser sends raw card data directly to the payment gateway for tokenization; the application backend receives a token, and neither PAN nor CVC is persisted in Redux or `localStorage`.
 

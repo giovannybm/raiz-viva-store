@@ -1,52 +1,38 @@
 import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router';
-import { AlertCircle, Search, X } from 'lucide-react';
-import { PRODUCT_CATEGORIES, type ProductCategory } from '@raiz-viva/shared';
-import { CatalogFilters } from '@/components/catalog/CatalogFilters';
+import { AlertCircle, ArrowDown, Leaf, RotateCcw } from 'lucide-react';
+import { FREE_SHIPPING_THRESHOLD_CENTS, PRODUCT_CATEGORIES, type ProductCategory } from '@raiz-viva/shared';
+import { CatalogCategoryFilters, CatalogCertificationFilters } from '@/components/catalog/CatalogFilters';
 import { ProductCard } from '@/components/catalog/ProductCard';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { formatCOP } from '@/lib/format-currency';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
   fetchCatalog,
   resetFilters,
-  selectCatalogError,
   selectCatalogFilters,
   selectCatalogStatus,
   selectFilteredProducts,
+  selectHasActiveFilters,
   setCategoryFilter,
-  setSearchQuery,
   setSortOrder,
   type CatalogSortOrder,
 } from '@/store/slices/catalog.slice';
 
+const gridClass = 'grid grid-cols-1 gap-4 min-[380px]:grid-cols-2 lg:grid-cols-3 lg:gap-6';
+
 function CatalogGridSkeleton() {
   return (
-    <div
-      className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
-      aria-busy="true"
-      aria-label="Cargando catálogo de productos"
-    >
-      {Array.from({ length: 6 }).map((_, index) => (
-        <div
-          key={index}
-          className="flex flex-col overflow-hidden rounded-[2px] border border-[#C2C8C2] bg-white"
-        >
-          <Skeleton className="aspect-[4/5] w-full rounded-none" />
-          <div className="flex flex-col gap-3 p-4 lg:p-6">
+    <div className={gridClass} aria-busy="true" aria-label="Cargando catálogo de productos">
+      {Array.from({ length: 6 }, (_, index) => (
+        <div key={index} className="overflow-hidden rounded-3xl border bg-card">
+          <Skeleton className="aspect-[4/3] w-full rounded-none" />
+          <div className="space-y-3 p-5">
             <Skeleton className="h-3 w-24" />
             <Skeleton className="h-6 w-4/5" />
             <Skeleton className="h-5 w-28" />
-            <Skeleton className="mt-2 h-5 w-32" />
-            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-11 w-full rounded-full" />
           </div>
         </div>
       ))}
@@ -58,205 +44,112 @@ export function CatalogPage() {
   const dispatch = useAppDispatch();
   const [searchParams, setSearchParams] = useSearchParams();
   const status = useAppSelector(selectCatalogStatus);
-  const error = useAppSelector(selectCatalogError);
   const filters = useAppSelector(selectCatalogFilters);
   const products = useAppSelector(selectFilteredProducts);
+  const hasActiveFilters = useAppSelector(selectHasActiveFilters);
   const prevCategoryParamRef = useRef<string | null>(null);
-
   const categoryParam = searchParams.get('category');
 
   useEffect(() => {
-    if (status === 'idle') {
-      void dispatch(fetchCatalog());
-    }
+    if (status === 'idle') void dispatch(fetchCatalog());
   }, [dispatch, status]);
 
   useEffect(() => {
-    if (
-      categoryParam &&
-      (PRODUCT_CATEGORIES as readonly string[]).includes(categoryParam)
-    ) {
-      if (filters.category !== categoryParam) {
-        dispatch(setCategoryFilter(categoryParam as ProductCategory));
-      }
+    if (categoryParam && (PRODUCT_CATEGORIES as readonly string[]).includes(categoryParam)) {
+      if (filters.category !== categoryParam) dispatch(setCategoryFilter(categoryParam as ProductCategory));
     } else if (prevCategoryParamRef.current !== null && categoryParam === null) {
       dispatch(setCategoryFilter(null));
     }
     prevCategoryParamRef.current = categoryParam;
   }, [categoryParam, dispatch, filters.category]);
 
-  const handleResetFilters = () => {
+  function handleResetFilters() {
     dispatch(resetFilters());
     if (searchParams.has('category')) {
       const nextParams = new URLSearchParams(searchParams);
       nextParams.delete('category');
-      setSearchParams(nextParams);
+      setSearchParams(nextParams, { preventScrollReset: true });
     }
-  };
-
-  const isLoading = status === 'loading' || status === 'idle';
-  const isError = status === 'failed';
-  const isEmpty = status === 'succeeded' && products.length === 0;
+  }
 
   return (
-    <div>
-      {/* Stitch Editorial Hero Banner */}
-      <section className="border-b border-[#C2C8C2] bg-[#F5F3F1]">
-        <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-6 px-4 py-8 sm:px-6 lg:grid-cols-12 lg:gap-8 lg:px-8 lg:py-10">
-          <div className="flex flex-col gap-3 lg:col-span-5">
-            <span className="font-mono text-xs uppercase tracking-[0.08em] text-[#424844]">
-              Boticario Orgánico · Cosecha 2026
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
+      <section aria-labelledby="catalog-hero-title" className="grid items-center gap-4 rounded-3xl border bg-surface-panel p-4 sm:gap-6 sm:p-8 lg:grid-cols-2 lg:gap-10 lg:p-10">
+        <div className="flex min-w-0 flex-col items-start gap-4">
+          <span className="inline-flex items-center gap-2 rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold text-primary">
+            <Leaf className="size-4" aria-hidden="true" /> Botánica funcional · Colombia
+          </span>
+          <h1 id="catalog-hero-title" className="text-balance font-display text-3xl leading-[1.06] tracking-tight text-primary sm:text-4xl xl:text-6xl">
+            Botánica funcional para tu bienestar diario
+          </h1>
+          <p className="max-w-lg text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
+            Extractos de raíz entera, matcha ceremonial y minerales para acompañar tus rituales diarios.
+          </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+            <Button asChild>
+              <a href="#catalogo">Explorar catálogo <ArrowDown aria-hidden="true" /></a>
+            </Button>
+            <span className="font-mono text-xs text-muted-foreground">
+              Envío gratis desde {formatCOP(FREE_SHIPPING_THRESHOLD_CENTS)}
             </span>
-            <h1 className="font-serif text-[32px] font-medium leading-[1.15] tracking-[-0.25px] text-[#1B1C1B] lg:text-[46px] lg:leading-[1.1]">
-              Pureza botánica para tu ritual diario
-            </h1>
-            <p className="max-w-prose text-sm leading-[1.6] text-[#424844] sm:text-base">
-              Extractos estandarizados, adaptógenos de raíz entera y superalimentos sin rellenos sintéticos. Trazabilidad completa en cada lote.
-            </p>
           </div>
-
-          <div className="aspect-[16/9] max-h-72 w-full overflow-hidden rounded-[2px] border border-[#C2C8C2] bg-[#EFEEEB] lg:col-span-7">
-            <img
-              src="/images/hero-botanical-apothecary.jpg"
-              alt="Frascos de vidrio ámbar con adaptógenos, flores de manzanilla y té matcha sobre piedra natural"
-              className="h-full w-full object-cover"
-            />
-          </div>
+        </div>
+        <div className="aspect-[2/1] overflow-hidden rounded-2xl bg-surface-frame max-lg:row-start-1 sm:aspect-[16/9]">
+          <img
+            src="/images/hero-botanical-apothecary.jpg"
+            alt="Frascos de vidrio ámbar con adaptógenos, flores de manzanilla y té matcha"
+            className="h-full w-full object-cover"
+          />
         </div>
       </section>
 
-      {/* Stitch Workspace: 75% Left Product Grid (9 cols) + 25% Right Filter Rail (3 cols) */}
-      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-        <div className="flex flex-col gap-8 lg:flex-row lg:items-start">
-          <div className="min-w-0 flex-1 space-y-6">
-            {/* Mobile search + filter sheet trigger */}
-            <div className="flex flex-col gap-3 sm:hidden">
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#424844]"
-                  aria-hidden="true"
-                />
-                <Input
-                  type="search"
-                  value={filters.q}
-                  onChange={(event) => dispatch(setSearchQuery(event.target.value))}
-                  placeholder="Buscar adaptógenos, ingredientes o fórmulas..."
-                  aria-label="Buscar productos"
-                  className="pl-9 pr-10"
-                />
-                {filters.q.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => dispatch(setSearchQuery(''))}
-                    aria-label="Limpiar búsqueda"
-                    className="absolute right-1 top-1/2 inline-flex min-h-[36px] min-w-[36px] -translate-y-1/2 items-center justify-center rounded-[2px] text-[#424844] transition-colors duration-150 hover:bg-[#F5F3F1] hover:text-[#1B1C1B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#192F23] cursor-pointer"
-                  >
-                    <X className="size-4" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Results count + sort bar */}
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#C2C8C2] pb-4">
-              <div className="flex items-center gap-3">
-                <CatalogFilters variant="sheet" />
-                {status === 'succeeded' && (
-                  <p className="text-sm text-[#424844]">
-                    Mostrando{' '}
-                    <span className="font-medium text-[#1B1C1B] tabular-nums">
-                      {products.length}
-                    </span>{' '}
-                    {products.length === 1
-                      ? 'producto natural'
-                      : 'productos naturales'}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex w-full items-center gap-3 sm:w-auto">
-                <span className="hidden text-xs font-medium text-[#424844] sm:inline">
-                  Ordenar por:
-                </span>
-                <div className="w-full sm:w-[220px]">
-                  <Select
-                    value={filters.sort}
-                    onValueChange={(value) =>
-                      dispatch(setSortOrder(value as CatalogSortOrder))
-                    }
-                  >
-                    <SelectTrigger aria-label="Ordenar productos">
-                      <SelectValue placeholder="Ordenar por" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="featured">Destacados</SelectItem>
-                      <SelectItem value="price_asc">Precio: menor a mayor</SelectItem>
-                      <SelectItem value="price_desc">Precio: mayor a menor</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </div>
-
-            {isLoading && <CatalogGridSkeleton />}
-
-            {isError && (
-              <div
-                role="alert"
-                className="flex flex-col items-center justify-center gap-4 rounded-[4px] border border-[#BA1A1A]/40 bg-[#FFDAD6]/40 px-6 py-12 text-center"
-              >
-                <AlertCircle className="size-8 text-[#93000A]" aria-hidden="true" />
-                <div className="max-w-md space-y-1">
-                  <p className="font-serif text-2xl font-semibold text-[#1B1C1B]">
-                    No pudimos cargar el catálogo
-                  </p>
-                  <p className="text-base leading-[1.5] text-[#424844]">
-                    No pudimos cargar el catálogo en este momento. Verifica tu conexión e intenta nuevamente.
-                  </p>
-                  {error && <p className="sr-only">{error}</p>}
-                </div>
-                <Button
-                  type="button"
-                  variant="default"
-                  onClick={() => void dispatch(fetchCatalog())}
-                >
-                  Reintentar
-                </Button>
-              </div>
-            )}
-
-            {isEmpty && (
-              <div className="flex flex-col items-center justify-center gap-4 rounded-[4px] border border-[#C2C8C2] bg-[#F5F3F1] px-6 py-14 text-center">
-                <div className="max-w-md space-y-2">
-                  <h2 className="font-serif text-2xl font-semibold text-[#1B1C1B]">
-                    No encontramos productos
-                  </h2>
-                  <p className="text-base leading-[1.5] text-[#424844]">
-                    Ningún producto coincide con tu búsqueda o filtros actuales. Limpia los filtros para ver toda la colección.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleResetFilters}
-                >
-                  Limpiar filtros
-                </Button>
-              </div>
-            )}
-
-            {status === 'succeeded' && products.length > 0 && (
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {products.map((product) => (
-                  <ProductCard key={product.id} product={product} />
-                ))}
-              </div>
+      <section id="catalogo" tabIndex={-1} aria-label="Catálogo de productos" className="scroll-mt-32 space-y-5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <CatalogCategoryFilters />
+          <select
+            aria-label="Ordenar productos"
+            value={filters.sort}
+            onChange={(event) => dispatch(setSortOrder(event.target.value as CatalogSortOrder))}
+            className="min-h-11 max-w-full rounded-full border border-input bg-card px-4 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <option value="featured">Destacados</option>
+            <option value="price_asc">Precio: menor a mayor</option>
+            <option value="price_desc">Precio: mayor a menor</option>
+          </select>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+          <CatalogCertificationFilters />
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="status" className="text-sm text-muted-foreground">
+              {status === 'succeeded' && `${products.length} ${products.length === 1 ? 'producto' : 'productos'}`}
+            </p>
+            {hasActiveFilters && (
+              <Button type="button" variant="ghost" onClick={handleResetFilters}>
+                <RotateCcw aria-hidden="true" /> Limpiar filtros
+              </Button>
             )}
           </div>
-
-          {/* Stitch Right Filter Rail (Desktop lg:) */}
-          <CatalogFilters variant="sidebar" />
         </div>
+
+        {(status === 'loading' || status === 'idle') && <CatalogGridSkeleton />}
+        {status === 'failed' && (
+          <div role="alert" className="flex flex-col items-center gap-4 rounded-3xl border border-destructive/25 bg-destructive-container/40 px-6 py-12 text-center">
+            <AlertCircle className="size-8 text-destructive-ink" aria-hidden="true" />
+            <h2 className="font-display text-2xl">No pudimos cargar el catálogo</h2>
+            <p className="text-muted-foreground">Verifica tu conexión e intenta nuevamente.</p>
+            <Button type="button" onClick={() => void dispatch(fetchCatalog())}>Reintentar</Button>
+          </div>
+        )}
+        {status === 'succeeded' && (products.length > 0 ? (
+          <div className={gridClass}>
+            {products.map((product) => <ProductCard key={product.id} product={product} />)}
+          </div>
+        ) : (
+          <div className="space-y-3 rounded-3xl border bg-surface-panel px-6 py-14 text-center">
+            <h2 className="font-display text-2xl text-primary">No encontramos productos</h2>
+            <p className="text-muted-foreground">Ningún producto coincide con tu búsqueda o filtros actuales.</p>
+          </div>
+        ))}
       </section>
     </div>
   );

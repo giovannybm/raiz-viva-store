@@ -42,36 +42,27 @@ export function CheckoutStepSummaryBackdrop({
 
   return (
     <div data-slot="checkout-step-summary-backdrop">
-      {/* Material-Style Backdrop — Back Layer (#192F23 Deep Botanical Forest) */}
       <div
         data-slot="backdrop-back-layer"
-        className="bg-[#192F23] px-4 pb-10 pt-6 text-white sm:px-8"
+        className="bg-secondary px-4 pb-11 pt-6 text-primary sm:px-8 sm:pt-8"
       >
-        <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#DDF7E5]">
-          Resumen de tu pedido
-        </p>
-        <h2 className="mt-1 font-serif text-[28px] font-semibold leading-[1.15] text-white sm:text-[36px]">
+        <p className="font-mono text-xs font-semibold uppercase tracking-wider">Resumen de tu pedido</p>
+        <h2 className="mt-2 text-balance font-display text-3xl leading-tight sm:text-4xl">
           Revisa los detalles antes de confirmar
         </h2>
         <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <p className="font-mono text-[28px] font-normal leading-[1.15] tabular-nums text-white sm:text-[36px]">
+          <p className="font-mono text-2xl font-semibold leading-tight tabular-nums sm:text-3xl">
             {formattedTotal}
           </p>
-          <span className="text-xs text-[#DDF7E5]">IVA incluido</span>
+          <span className="text-xs">IVA incluido</span>
         </div>
       </div>
 
-      {/* Material-Style Backdrop — Elevated Front Sheet (#FFFFFF) */}
       <div
         data-slot="backdrop-front-sheet"
-        className="relative mx-0 -mt-4 mb-6 rounded-t-[6px] border border-[#C2C8C2] bg-white p-4 shadow-sm sm:mx-6 sm:rounded-[6px] sm:p-6 lg:mx-8 lg:p-8"
+        className="relative -mt-5 rounded-t-3xl border bg-card p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-sm sm:mx-6 sm:mb-6 sm:rounded-3xl sm:p-6 lg:mx-8 lg:p-8"
       >
-        <div
-          aria-hidden="true"
-          className="mx-auto mb-4 h-1 w-10 rounded-full bg-[#C2C8C2] sm:hidden"
-        />
-
-        <h3 className="mb-6 font-serif text-2xl font-semibold leading-[1.2] text-[#1B1C1B]">
+        <h3 className="mb-6 font-display text-2xl leading-tight text-primary">
           Verifica antes de confirmar
         </h3>
 
@@ -92,7 +83,7 @@ export function CheckoutStepSummaryBackdrop({
                 </span>
               </div>
 
-              <ul className="divide-y divide-[#C2C8C2] rounded-[4px] border border-[#C2C8C2] bg-white px-4">
+              <ul className="divide-y divide-border rounded-2xl border bg-card px-3 sm:px-4">
                 {items.map((item) => (
                   <li
                     key={item.productId}
@@ -125,7 +116,7 @@ export function CheckoutStepSummaryBackdrop({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <section
                 aria-labelledby="summary-delivery-card"
-                className="min-w-0 rounded-[4px] border border-[#C2C8C2] bg-[#FAF9F7] p-4"
+                className="min-w-0 rounded-2xl border bg-background p-4"
               >
                 <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
                   <MapPin
@@ -156,7 +147,7 @@ export function CheckoutStepSummaryBackdrop({
 
               <section
                 aria-labelledby="summary-payment-card"
-                className="min-w-0 rounded-[4px] border border-[#C2C8C2] bg-[#FAF9F7] p-4"
+                className="min-w-0 rounded-2xl border bg-background p-4"
               >
                 <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-[#424844]">
                   <CreditCard
@@ -183,7 +174,7 @@ export function CheckoutStepSummaryBackdrop({
           {/* Right 5 columns — Payment Breakdown & Actions */}
           <aside
             aria-label="Desglose del pago"
-            className="rounded-[4px] border border-[#C2C8C2] bg-[#F5F3F1] p-4 sm:p-6 lg:col-span-5"
+            className="min-w-0 rounded-2xl border bg-surface-panel p-4 sm:p-6 lg:col-span-5"
           >
             <h4 className="font-serif text-xl font-semibold leading-[1.2] text-[#1B1C1B]">
               Desglose del pago
@@ -236,7 +227,7 @@ export function CheckoutStepSummaryBackdrop({
                 size="lg"
                 disabled={isSubmitting}
                 onClick={onConfirmPay}
-                className="min-h-[48px] w-full gap-2 bg-[#192F23] text-base font-semibold text-white hover:bg-[#2F4538]"
+                className="min-h-12 w-full gap-2 whitespace-normal text-base"
               >
                 <Lock className="size-4 shrink-0" aria-hidden="true" />
                 <span>Confirmar y pagar {formattedTotal}</span>
