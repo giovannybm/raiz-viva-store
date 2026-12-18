@@ -35,6 +35,9 @@ RUN pnpm --filter @raiz-viva/frontend build
 FROM nginxinc/nginx-unprivileged:1.31-alpine3.24 AS runner
 ARG APP_VERSION=dev
 LABEL org.opencontainers.image.revision="$APP_VERSION"
+USER root
+RUN apk upgrade --no-cache
+USER 101
 COPY --chown=nginx:nginx apps/frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder --chown=nginx:nginx /app/apps/frontend/dist /usr/share/nginx/html
 
