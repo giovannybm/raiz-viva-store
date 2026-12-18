@@ -85,7 +85,8 @@
       },
       "options": {
         "graphMode": "none",
-        "colorMode": "value"
+        "colorMode": "value",
+        "textMode": "value"
       }
     },
     {
@@ -126,7 +127,8 @@
       },
       "options": {
         "graphMode": "none",
-        "colorMode": "value"
+        "colorMode": "value",
+        "textMode": "value"
       }
     },
     {
@@ -167,7 +169,8 @@
       },
       "options": {
         "graphMode": "none",
-        "colorMode": "value"
+        "colorMode": "value",
+        "textMode": "value"
       }
     },
     {
@@ -208,7 +211,8 @@
       },
       "options": {
         "graphMode": "none",
-        "colorMode": "value"
+        "colorMode": "value",
+        "textMode": "value"
       }
     },
     {
@@ -245,7 +249,20 @@
         "defaults": {
           "unit": "cores"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Nodo"
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -290,7 +307,20 @@
         "defaults": {
           "unit": "bytes"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Nodo"
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {

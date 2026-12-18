@@ -82,13 +82,15 @@
       "description": "",
       "fieldConfig": {
         "defaults": {
-          "unit": "s"
+          "unit": "s",
+          "displayName": "p50"
         },
         "overrides": []
       },
       "options": {
         "graphMode": "none",
-        "colorMode": "value"
+        "colorMode": "value",
+        "textMode": "value"
       }
     },
     {
@@ -123,13 +125,15 @@
       "description": "",
       "fieldConfig": {
         "defaults": {
-          "unit": "s"
+          "unit": "s",
+          "displayName": "p95"
         },
         "overrides": []
       },
       "options": {
         "graphMode": "none",
-        "colorMode": "value"
+        "colorMode": "value",
+        "textMode": "value"
       }
     },
     {
@@ -164,13 +168,15 @@
       "description": "",
       "fieldConfig": {
         "defaults": {
-          "unit": "s"
+          "unit": "s",
+          "displayName": "p99"
         },
         "overrides": []
       },
       "options": {
         "graphMode": "none",
-        "colorMode": "value"
+        "colorMode": "value",
+        "textMode": "value"
       }
     },
     {
@@ -205,13 +211,15 @@
       "description": "",
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "displayName": "5xx"
         },
         "overrides": []
       },
       "options": {
         "graphMode": "none",
-        "colorMode": "value"
+        "colorMode": "value",
+        "textMode": "value"
       }
     },
     {
@@ -319,7 +327,44 @@
         "defaults": {
           "unit": "s"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "p50"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "p95"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "p99"
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -409,7 +454,20 @@
         "defaults": {
           "unit": "percentunit"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "5xx"
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
