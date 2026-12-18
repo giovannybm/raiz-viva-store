@@ -5,36 +5,12 @@ namespace: raiz-viva
 
 resources:
   - namespace.yaml
-  - postgres.yaml
-  - postgres-backup.yaml
   - backend-migrate-job.yaml
   - backend.yaml
   - frontend.yaml
   - pdb.yaml
   - traefik-middlewares.yaml
   - ingress.yaml
-  - observability.yaml
-  - metrics.yaml
-
-configMapGenerator:
-  - name: alloy-config
-    files:
-      - alloy/config.alloy
-  - name: prometheus-config
-    files:
-      - prometheus/prometheus.yaml
-      - prometheus/alerts.yaml
-  - name: grafana-provisioning
-    files:
-      - grafana/provisioning/dashboards/dashboards.yaml
-      - grafana/provisioning/datasources/datasources.yaml
-  - name: grafana-dashboards
-    files:
-      - grafana/dashboards/raiz-viva-overview.json
-      - grafana/dashboards/raiz-viva-backend-logs.json
-      - grafana/dashboards/raiz-viva-backend-performance.json
-      - grafana/dashboards/raiz-viva-frontend-funnel.json
-      - grafana/dashboards/raiz-viva-infrastructure.json
 
 images:
   - name: ghcr.io/giovannybm/raiz-viva-store-backend

@@ -1,0 +1,37 @@
+# Declarative Helm values for Argo CD on OCI ARM64 k3s
+# Apply / upgrade with:
+#   helm upgrade --install argocd argo/argo-cd \
+#     --namespace argocd --create-namespace \
+#     -f infra/argocd/helm-values.yaml
+
+global:
+  domain: argocd.giobadillo.dev
+
+configs:
+  params:
+    server.insecure: true
+  cm:
+    url: https://argocd.giobadillo.dev
+    users.anonymous.enabled: "true"
+    application.resourceTrackingMethod: annotation
+  rbac:
+    policy.default: role:guest
+    policy.csv: |
+      p, role:guest, applications, get, raiz-viva/*, allow
+      p, role:guest, projects, get, raiz-viva, allow
+
+controller:
+  metrics:
+    enabled: true
+    service:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8082"
+
+server:
+  metrics:
+    enabled: true
+
+repoServer:
+  metrics:
+    enabled: true

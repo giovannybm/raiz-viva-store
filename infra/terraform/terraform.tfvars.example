@@ -6,3 +6,11 @@ domain                = "giobadillo.dev"
 
 # Optional: enable zone-wide TLS 1.2+/HTTPS enforcement
 manage_zone_tls_settings = false
+
+# Optional: manage/import OCI ARM64 Compute & Network resources (see imports.tf.example)
+manage_oci_resources        = false
+oci_region                  = "us-ashburn-1"
+oci_compartment_ocid        = "ocid1.compartment.oc1..replace-me"
+oci_availability_domain     = "REPLACE:US-ASHBURN-AD-1"
+oci_ubuntu_arm64_image_ocid = "ocid1.image.oc1..replace-me"
+oci_ssh_public_key          = "ssh-ed25519 AAAA... user@host"

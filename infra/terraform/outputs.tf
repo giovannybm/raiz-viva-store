@@ -22,3 +22,8 @@ output "grafana_url" {
   description = "Grafana observability UI URL"
   value       = "https://grafana.${var.domain}"
 }
+
+output "oci_instance_id" {
+  description = "Managed OCI ARM64 Compute instance OCID (null when manage_oci_resources is false)"
+  value       = var.manage_oci_resources ? oci_core_instance.k3s_arm64[0].id : null
+}

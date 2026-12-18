@@ -1,16 +1,68 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: raiz-viva
+  name: raiz-viva-data
   namespace: argocd
+  annotations:
+    link.argocd.argoproj.io/external-link: https://grafana.giobadillo.dev/d/raiz-viva-infrastructure
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
-  project: default
+  project: raiz-viva
+  source:
+    repoURL: https://github.com/giovannybm/raiz-viva-store.git
+    targetRevision: main
+    path: infra/k8s/data
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: raiz-viva
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: raiz-viva-app
+  namespace: argocd
+  annotations:
+    link.argocd.argoproj.io/external-link: https://raizviva.giobadillo.dev/
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: raiz-viva
   source:
     repoURL: https://github.com/giovannybm/raiz-viva-store.git
     targetRevision: main
     path: infra/k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: raiz-viva
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: raiz-viva-observability
+  namespace: argocd
+  annotations:
+    link.argocd.argoproj.io/external-link: https://grafana.giobadillo.dev/d/raiz-viva-overview
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: raiz-viva
+  source:
+    repoURL: https://github.com/giovannybm/raiz-viva-store.git
+    targetRevision: main
+    path: infra/k8s/observability
   destination:
     server: https://kubernetes.default.svc
     namespace: raiz-viva
