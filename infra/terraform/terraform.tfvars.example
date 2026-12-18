@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars (never commit real tokens)
+cloudflare_account_id = "your-cloudflare-account-id"
+cloudflare_zone_id    = "your-cloudflare-zone-id"
+cloudflare_tunnel_id  = "your-existing-tunnel-uuid"
+domain                = "giobadillo.dev"
+
+# Optional: enable zone-wide TLS 1.2+/HTTPS enforcement
+manage_zone_tls_settings = false

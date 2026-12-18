@@ -1,0 +1,165 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "feat/**"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-coverage:
+    name: Build, Tests (>80% Coverage) & Hygiene
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: raiz_viva
+          POSTGRES_PASSWORD: raiz_viva_ci
+          POSTGRES_DB: raiz_viva_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U raiz_viva -d raiz_viva_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://raiz_viva:raiz_viva_ci@127.0.0.1:5432/raiz_viva_db?schema=public
+      PORT: "3000"
+      FRONTEND_URL: http://localhost:5173
+      PAYMENT_GATEWAY_URL: https://sandbox.payment-gateway.example/v1
+      PAYMENT_PUBLIC_KEY: pub_test_ci_placeholder
+      PAYMENT_PRIVATE_KEY: prv_test_ci_placeholder
+      PAYMENT_INTEGRITY_SECRET: test_integrity_ci_placeholder
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.18.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client, migrate & seed
+        run: |
+          pnpm --filter @raiz-viva/backend prisma:generate
+          pnpm --filter @raiz-viva/backend exec prisma migrate deploy
+          pnpm --filter @raiz-viva/backend exec prisma db seed
+
+      - name: Build monorepo
+        run: pnpm build
+
+      - name: Run backend & frontend coverage suites (>=80%)
+        run: pnpm test:coverage
+
+      - name: Verify Hexagonal domain purity
+        run: |
+          if grep -rnE "from ['\"](@nestjs/|@prisma/|.*generated/prisma)" apps/backend/src/domain/; then
+            echo "Domain layer must remain framework- and ORM-free"
+            exit 1
+          fi
+
+      - name: Verify naming hygiene across repo
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const re = new RegExp(Buffer.from('d29tcGk=', 'base64').toString('utf8'), 'i');
+            const skip = new Set(['node_modules', 'dist', 'coverage', 'generated', '.git', '.planning', '.gsd']);
+            const hits = [];
+            function walk(p) {
+              for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+                if (skip.has(e.name)) continue;
+                const f = path.join(p, e.name);
+                if (e.isDirectory()) walk(f);
+                else if (/\.(ts|tsx|js|mjs|cjs|json|md|yml|yaml|css|html|tf|conf)$/.test(e.name) || e.name === 'Dockerfile') {
+                  if (re.test(fs.readFileSync(f, 'utf8'))) hits.push(f);
+                }
+              }
+            }
+            for (const t of ['README.md', 'apps', 'packages', 'infra', '.github']) {
+              if (!fs.existsSync(t)) continue;
+              if (fs.statSync(t).isDirectory()) walk(t);
+              else if (re.test(fs.readFileSync(t, 'utf8'))) hits.push(t);
+            }
+            if (hits.length) {
+              console.error('Naming hygiene violations:', hits);
+              process.exit(1);
+            }
+            console.log('Naming hygiene clean');
+          "
+
+  terraform-validate:
+    name: Terraform Validate & Format Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+  docker-build-and-scan:
+    name: Docker Build Check & Trivy Scan
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build backend image (ARM64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/backend/Dockerfile
+          platforms: linux/arm64
+          load: true
+          tags: raiz-viva-backend:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build frontend image (ARM64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/frontend/Dockerfile
+          platforms: linux/arm64
+          load: true
+          tags: raiz-viva-frontend:ci
+          build-args: |
+            VITE_API_BASE_URL=/api/v1
+            VITE_PAYMENT_ENV=sandbox
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Scan backend image with Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: raiz-viva-backend:ci
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: "0"
+
+      - name: Scan frontend image with Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: raiz-viva-frontend:ci
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: "0"
