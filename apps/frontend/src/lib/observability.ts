@@ -31,9 +31,13 @@ let faroInstance: Faro | null = null;
 /** The public collector gets aggregate signals, not browser URLs, identifiers tied to an order, or error text. */
 export function sanitizeFaroItem(item: TransportItem): TransportItem | null {
   const sessionId = item.meta.session?.id;
+  // Faro's next hook uses this flag to keep sampled events and removes it before transmission.
+  const isSampled = item.meta.session?.attributes?.['isSampled'] === 'true';
   const meta = {
     app: { name: 'raiz-viva-frontend', version: '1.0.0' },
-    session: sessionId && /^[\w-]{8,64}$/.test(sessionId) ? { id: sessionId } : undefined,
+    session: sessionId && /^[\w-]{8,64}$/.test(sessionId)
+      ? { id: sessionId, ...(isSampled ? { attributes: { isSampled: 'true' } } : {}) }
+      : undefined,
     browser: { mobile: item.meta.browser?.mobile === true },
   };
   if (item.type === TransportItemType.EVENT) {
