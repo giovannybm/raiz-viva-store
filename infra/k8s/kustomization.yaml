@@ -7,8 +7,10 @@ resources:
   - namespace.yaml
   - postgres.yaml
   - postgres-backup.yaml
+  - backend-migrate-job.yaml
   - backend.yaml
   - frontend.yaml
+  - pdb.yaml
   - traefik-middlewares.yaml
   - ingress.yaml
   - observability.yaml

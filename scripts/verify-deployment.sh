@@ -188,22 +188,29 @@ verify_cluster_sync_and_versions() {
       expected_digest="${FRONTEND_DIGEST:-}"
     fi
 
-    actual_image=$($KUBECTL_BIN -n "$NAMESPACE" get pods -l "app.kubernetes.io/name=${comp}" --field-selector=status.phase=Running -o jsonpath='{.items[0].spec.containers[0].image}')
-    actual_image_id=$($KUBECTL_BIN -n "$NAMESPACE" get pods -l "app.kubernetes.io/name=${comp}" --field-selector=status.phase=Running -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')
-
-    echo "  ${comp}: spec.image=${actual_image} | imageID=${actual_image_id}"
-
-    if [[ -n "$expected_digest" ]]; then
-      if [[ "$actual_image_id" != *"$expected_digest"* && "$actual_image" != *"$expected_digest"* ]]; then
-        echo "FAIL: ${comp} effective digest mismatch (expected ${expected_digest})" >&2
-        return 1
-      fi
-    elif [[ -n "$expected_tag" ]]; then
-      if [[ "$actual_image" != *":${expected_tag}" ]]; then
-        echo "FAIL: ${comp} effective tag mismatch (expected :${expected_tag}, got ${actual_image})" >&2
-        return 1
-      fi
+    local pod_rows
+    pod_rows=$($KUBECTL_BIN -n "$NAMESPACE" get pods -l "app.kubernetes.io/name=${comp}" --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.spec.containers[0].image}{"|"}{.status.containerStatuses[0].imageID}{"\n"}{end}')
+    if [[ -z "$pod_rows" ]]; then
+      echo "FAIL: no Running pods found for ${comp}" >&2
+      return 1
     fi
+
+    while IFS='|' read -r pod_name actual_image actual_image_id; do
+      [[ -z "$pod_name" ]] && continue
+      echo "  ${comp}/${pod_name}: spec.image=${actual_image} | imageID=${actual_image_id}"
+
+      if [[ -n "$expected_digest" ]]; then
+        if [[ "$actual_image_id" != *"$expected_digest"* && "$actual_image" != *"$expected_digest"* ]]; then
+          echo "FAIL: ${comp}/${pod_name} effective digest mismatch (expected ${expected_digest})" >&2
+          return 1
+        fi
+      elif [[ -n "$expected_tag" ]]; then
+        if [[ "$actual_image" != *":${expected_tag}" ]]; then
+          echo "FAIL: ${comp}/${pod_name} effective tag mismatch (expected :${expected_tag}, got ${actual_image})" >&2
+          return 1
+        fi
+      fi
+    done <<< "$pod_rows"
   done
 
   echo "PASS: Running backend and frontend pods match expected kustomization versions"

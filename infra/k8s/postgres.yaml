@@ -39,6 +39,11 @@ spec:
       containers:
         - name: postgres
           image: postgres:17-alpine
+          args:
+            - "-c"
+            - "max_connections=100"
+            - "-c"
+            - "shared_buffers=128MB"
           ports:
             - containerPort: 5432
               name: postgres
