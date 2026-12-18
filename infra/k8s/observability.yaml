@@ -281,6 +281,8 @@ spec:
               value: Viewer
             - name: GF_USERS_DEFAULT_THEME
               value: light
+            - name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH
+              value: /var/lib/grafana/dashboards/raiz-viva-overview.json
           resources:
             requests:
               cpu: 50m

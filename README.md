@@ -78,8 +78,10 @@ Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural p
 Deployed on **Oracle Cloud Infrastructure (OCI ARM64)** running **k3s + Traefik + Argo CD (GitOps)** behind **Cloudflare Zero Trust Tunnel** (zero public ports exposed, TLS 1.3 + OWASP security headers):
 
 - **Storefront (Frontend SPA):** [https://raizviva.giobadillo.dev](https://raizviva.giobadillo.dev)
-- **Public Swagger / OpenAPI Docs:** [https://api.giobadillo.dev/api/docs](https://api.giobadillo.dev/api/docs) (OpenAPI JSON for Postman: [https://api.giobadillo.dev/api/docs-json](https://api.giobadillo.dev/api/docs-json))
-- **API Health Check:** [https://api.giobadillo.dev/api/v1/health](https://api.giobadillo.dev/api/v1/health)
+- **Public Swagger / OpenAPI Docs:** [https://raizviva.giobadillo.dev/api/docs/](https://raizviva.giobadillo.dev/api/docs/) (OpenAPI JSON for Postman: [https://raizviva.giobadillo.dev/api/docs-json](https://raizviva.giobadillo.dev/api/docs-json))
+- **API Health Check:** [https://raizviva.giobadillo.dev/api/v1/health](https://raizviva.giobadillo.dev/api/v1/health)
+- **Grafana Observability (Guest Read-Only, no login required):** [https://grafana.giobadillo.dev/d/raiz-viva-overview](https://grafana.giobadillo.dev/d/raiz-viva-overview) (Loki transactional logs, Faro RUM & product analytics, Pyroscope CPU flamegraphs)
+- **Argo CD GitOps UI (Guest Read-Only, no login required):** [https://argocd.giobadillo.dev](https://argocd.giobadillo.dev)
 
 ## Local Endpoints
 
