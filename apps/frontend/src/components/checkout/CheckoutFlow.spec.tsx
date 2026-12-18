@@ -189,6 +189,7 @@ async function fillStep1Form(
 describe('CheckoutModal End-to-End Behavioral Flows', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     stubEnv('VITE_API_BASE_URL', '/api/v1');
     stubEnv('VITE_PAYMENT_GATEWAY_URL', GATEWAY_URL);
     stubEnv('VITE_PAYMENT_PUBLIC_KEY', GATEWAY_PUBLIC_KEY);
@@ -210,6 +211,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
     unstubAllGlobals();
     unstubAllEnvs();
     window.localStorage.clear();
+    window.sessionStorage.clear();
   });
 
   it('validates Step 1, gates Sandbox accordion by VITE_PAYMENT_ENV, advances to Step 2, and preserves fields on Editar datos', async () => {
@@ -442,7 +444,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
     // Before submitting: assert PCI isolation in Redux and localStorage
     const preSubmitReduxJson = JSON.stringify(store.getState().checkout);
     const preSubmitStorage =
-      window.localStorage.getItem(CHECKOUT_STORAGE_KEY) ?? '';
+      window.sessionStorage.getItem(CHECKOUT_STORAGE_KEY) ?? '';
     expect(preSubmitReduxJson).not.toContain('4242424242424242');
     expect(preSubmitReduxJson).not.toContain('4242 4242 4242 4242');
     expect(preSubmitReduxJson).not.toContain('123');
@@ -494,7 +496,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
 
     // Assert Redux cart cleared, checkout storage cleared, and catalog refreshed
     expect(store.getState().cart.items).toHaveLength(0);
-    expect(window.localStorage.getItem(CHECKOUT_STORAGE_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem(CHECKOUT_STORAGE_KEY)).toBeNull();
     expect(JSON.stringify(store.getState().checkout)).not.toContain(
       'tok_test_approved_001',
     );
@@ -829,7 +831,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
         name: /intentar con otra tarjeta/i,
       }),
     ).not.toBeInTheDocument();
-    expect(window.localStorage.getItem(CHECKOUT_STORAGE_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem(CHECKOUT_STORAGE_KEY)).toBeNull();
   });
 
   it.each([

@@ -27,6 +27,7 @@ metadata:
     app.kubernetes.io/part-of: raiz-viva
 spec:
   replicas: 1
+  revisionHistoryLimit: 3
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -41,6 +42,7 @@ spec:
         app.kubernetes.io/name: backend
         app.kubernetes.io/part-of: raiz-viva
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

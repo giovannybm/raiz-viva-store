@@ -6,6 +6,7 @@ namespace: raiz-viva
 resources:
   - namespace.yaml
   - postgres.yaml
+  - postgres-backup.yaml
   - backend.yaml
   - frontend.yaml
   - traefik-middlewares.yaml
