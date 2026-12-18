@@ -41,14 +41,19 @@ describe('Frontend Observability (Grafana Faro & ErrorBoundary)', () => {
     const meta = {
       page: { url: 'https://example.test/?token=secret' },
       user: { email: 'customer@example.com' },
-      session: { id: 'session-123', attributes: { address: 'Calle 52' } },
+      session: { id: 'session-123', attributes: { isSampled: 'true', address: 'Calle 52' } },
     };
     const timestamp = new Date().toISOString();
     const event = sanitizeFaroItem({ type: TransportItemType.EVENT, meta, payload: {
       name: 'checkout_outcome', timestamp, attributes: { status: 'APPROVED', direccion: 'Calle 52', token: 'secret' },
     } });
     expect(event?.payload).toEqual({ name: 'checkout_outcome', timestamp, attributes: { status: 'APPROVED' } });
-    expect(event?.meta.session).toEqual({ id: 'session-123' });
+    expect(event?.meta.session).toEqual({ id: 'session-123', attributes: { isSampled: 'true' } });
+    const notSampled = sanitizeFaroItem({ type: TransportItemType.EVENT,
+      meta: { session: { id: 'session-123', attributes: { isSampled: 'false' } } },
+      payload: { name: 'cart_item_added', timestamp },
+    });
+    expect(notSampled?.meta.session).toEqual({ id: 'session-123' });
     const error = sanitizeFaroItem({ type: TransportItemType.EXCEPTION, meta, payload: {
       timestamp, type: 'TypeError', value: 'Calle 52', context: { email: 'customer@example.com' },
     } });
