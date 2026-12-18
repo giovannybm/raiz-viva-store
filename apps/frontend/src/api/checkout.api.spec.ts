@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { jest } from '@jest/globals';
+import { stubGlobal, unstubAllGlobals, stubEnv, unstubAllEnvs } from '@/test/stubs';
 import type { CreateCheckoutRequestDto } from '@raiz-viva/shared';
 import {
   extractCompensationPending,
@@ -47,12 +48,12 @@ const VALID_TX_RESPONSE = {
 
 describe('checkout.api', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_API_BASE_URL', '/api/v1');
+    stubEnv('VITE_API_BASE_URL', '/api/v1');
   });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
+    unstubAllGlobals();
+    unstubAllEnvs();
   });
 
   it('fetches and validates acceptance tokens from /checkout/acceptance', async () => {
@@ -62,10 +63,10 @@ describe('checkout.api', () => {
       personalDataAuthToken: 'pers_tok_456',
       personalDataAuthPermalink: 'https://sandbox.gateway.test/privacy',
     };
-    const fetchMock = vi.fn().mockResolvedValue(
+    const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify(payload), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const result = await getAcceptanceTokens();
 
@@ -77,10 +78,10 @@ describe('checkout.api', () => {
   });
 
   it('submits checkout with Idempotency-Key and Content-Type headers', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
+    const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify(VALID_TX_RESPONSE), { status: 201 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const requestPayload: CreateCheckoutRequestDto = {
       items: [
@@ -120,10 +121,10 @@ describe('checkout.api', () => {
   });
 
   it('URL-encodes transactionId in getTransactionStatus', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
+    const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify(VALID_TX_RESPONSE), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const result = await getTransactionStatus('tx/with space');
 

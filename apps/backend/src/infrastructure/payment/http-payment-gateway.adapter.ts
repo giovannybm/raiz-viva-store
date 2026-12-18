@@ -81,7 +81,6 @@ export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
     const response = await this.request<GatewayTransactionResponse>(
       `${baseUrl}/transactions/${this.pathSegment(gatewayTransactionId)}`, '/transactions/:id',
       { method: 'GET', headers: { Authorization: `Bearer ${privateKey}` } },
-      undefined,
       budget,
     );
     return this.mapTransaction(response);
@@ -109,10 +108,6 @@ export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
         postal_code: address.postalCode,
       },
     };
-    const reference = /^[\w-]{1,80}$/.test(input.reference) &&
-      ![privateKey, input.cardToken, input.acceptanceToken, input.acceptPersonalAuth, input.integritySignature]
-        .some((secret) => secret && input.reference.includes(secret))
-      ? input.reference : undefined;
     const response = await this.request<GatewayTransactionResponse>(
       `${baseUrl}/transactions`, '/transactions',
       {
@@ -120,7 +115,6 @@ export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
         headers: { Authorization: `Bearer ${privateKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       },
-      reference,
     );
     return this.mapTransaction(response);
   }
@@ -164,7 +158,6 @@ export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
     url: string,
     endpoint: Endpoint,
     init: RequestInit & { method: 'GET' | 'POST' },
-    reference?: string,
     budget?: GatewayReadBudget,
   ): Promise<T> {
     const isWrite = init.method === 'POST';
@@ -225,10 +218,10 @@ export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
           }
           return error instanceof GatewayTransportFailure;
         },
-        onRetry: (_, __, error) => this.logFailure(endpoint, attempt, error, reference),
+        onRetry: (_, __, error) => this.logFailure(endpoint, attempt, error),
       });
     } catch (error) {
-      this.logFailure(endpoint, attempt, error, reference);
+      this.logFailure(endpoint, attempt, error);
       if (isWrite && error instanceof GatewayTransportFailure) throw new GatewayTimeoutError();
       if (isWrite && error instanceof GatewayHttpFailure && (error.status === 400 || error.status === 422)) {
         throw new PaymentFailedError();
@@ -295,12 +288,11 @@ export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
     }
   }
 
-  private logFailure(endpoint: Endpoint, attempt: number, error: unknown, reference?: string): void {
+  private logFailure(endpoint: Endpoint, attempt: number, error: unknown): void {
     this.logger.warn({
       endpoint,
       attempt,
       ...(error instanceof GatewayHttpFailure ? { status: error.status } : {}),
-      ...(reference ? { reference } : {}),
     });
   }
 }

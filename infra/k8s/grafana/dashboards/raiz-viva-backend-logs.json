@@ -357,7 +357,7 @@
       },
       "targets": [
         {
-          "expr": "{service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | line_format \"{{.method}} {{.statusCode}} · {{.event}} · {{.durationMs}} ms{{if .errorCode}} · {{.errorCode}}{{end}}\"",
+          "expr": "{service=\"raiz-viva-backend\"} | json | __error__=\"\" | event=~\"http.request|http.error|checkout.transaction\" | line_format \"{{.method}} {{.statusCode}} · {{.event}} · {{.durationMs}} ms{{if .errorCode}} · {{.errorCode}}{{end}}{{if .direccion}} · direccion: cll*****{{end}}\"",
           "legendFormat": "",
           "queryType": "range",
           "editorMode": "code",

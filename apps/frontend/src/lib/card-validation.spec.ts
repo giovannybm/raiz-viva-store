@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { jest } from '@jest/globals';
+import { stubGlobal } from '@/test/stubs';
 import { UUID_V4_PATTERN, generateUuidV4, isValidUuidV4 } from './uuid';
 import {
   detectCardBrand,
@@ -13,7 +14,7 @@ import {
 
 describe('uuid utilities', () => {
   afterEach(() => {
-    vi.restoreAllMocks();
+    jest.restoreAllMocks();
   });
 
   it('generates valid RFC 4122 UUID v4 strings', () => {
@@ -28,14 +29,14 @@ describe('uuid utilities', () => {
 
   it('falls back to crypto.getRandomValues when crypto.randomUUID is unavailable', () => {
     const originalCrypto = globalThis.crypto;
-    const getRandomValuesSpy = vi.fn((arr: Uint8Array) => {
+    const getRandomValuesSpy = jest.fn((arr: Uint8Array) => {
       for (let i = 0; i < arr.length; i += 1) {
         arr[i] = (i * 17 + 11) & 0xff;
       }
       return arr;
     });
 
-    vi.stubGlobal('crypto', {
+    stubGlobal('crypto', {
       getRandomValues: getRandomValuesSpy,
     });
 
@@ -45,7 +46,7 @@ describe('uuid utilities', () => {
       expect(generated).toMatch(UUID_V4_PATTERN);
       expect(isValidUuidV4(generated)).toBe(true);
     } finally {
-      vi.stubGlobal('crypto', originalCrypto);
+      stubGlobal('crypto', originalCrypto);
     }
   });
 

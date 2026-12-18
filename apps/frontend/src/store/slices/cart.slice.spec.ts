@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { jest } from '@jest/globals';
 import {
   BASE_FEE_CENTS,
   FREE_SHIPPING_THRESHOLD_CENTS,
@@ -126,12 +126,12 @@ describe('cart-persistence', () => {
   });
 
   it('degrades gracefully when localStorage throws quota or security errors on read/write', () => {
-    const getItemSpy = vi
+    const getItemSpy = jest
       .spyOn(Storage.prototype, 'getItem')
       .mockImplementation(() => {
         throw new Error('SecurityError');
       });
-    const setItemSpy = vi
+    const setItemSpy = jest
       .spyOn(Storage.prototype, 'setItem')
       .mockImplementation(() => {
         throw new Error('QuotaExceededError');

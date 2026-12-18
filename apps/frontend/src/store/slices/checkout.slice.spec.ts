@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { jest } from '@jest/globals';
 import { TransactionStatus, type CheckoutResultDto } from '@raiz-viva/shared';
 import { isValidUuidV4 } from '@/lib/uuid';
 import {
@@ -225,17 +225,17 @@ describe('checkout-persistence (PCI allowlist)', () => {
   });
 
   it('degrades gracefully when localStorage throws quota or security errors on read, write, or clear', () => {
-    const getItemSpy = vi
+    const getItemSpy = jest
       .spyOn(Storage.prototype, 'getItem')
       .mockImplementation(() => {
         throw new Error('SecurityError');
       });
-    const setItemSpy = vi
+    const setItemSpy = jest
       .spyOn(Storage.prototype, 'setItem')
       .mockImplementation(() => {
         throw new Error('QuotaExceededError');
       });
-    const removeItemSpy = vi
+    const removeItemSpy = jest
       .spyOn(Storage.prototype, 'removeItem')
       .mockImplementation(() => {
         throw new Error('SecurityError');

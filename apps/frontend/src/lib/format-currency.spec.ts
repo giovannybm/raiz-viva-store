@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stubGlobal, unstubAllGlobals } from '@/test/stubs';
 import { formatCOP } from './format-currency';
 import { generateUuidV4, isValidUuidV4 } from './uuid';
 
 describe('formatCOP & uuid edge cases', () => {
   afterEach(() => {
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
   });
 
   it('formats zero, positive, negative, NaN, and Infinity cents deterministically', () => {
@@ -17,7 +17,7 @@ describe('formatCOP & uuid edge cases', () => {
   });
 
   it('falls back to crypto.getRandomValues when crypto.randomUUID is unavailable', () => {
-    vi.stubGlobal('crypto', {
+    stubGlobal('crypto', {
       getRandomValues: (arr: Uint8Array) => {
         for (let i = 0; i < arr.length; i += 1) {
           arr[i] = (i * 17 + 3) & 0xff;
@@ -31,7 +31,7 @@ describe('formatCOP & uuid edge cases', () => {
   });
 
   it('throws when globalThis.crypto is unavailable', () => {
-    vi.stubGlobal('crypto', undefined);
+    stubGlobal('crypto', undefined);
     expect(() => generateUuidV4()).toThrow(
       'Cryptographically secure random generator is unavailable.',
     );
