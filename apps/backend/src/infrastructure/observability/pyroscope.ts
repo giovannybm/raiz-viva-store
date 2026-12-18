@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import Pyroscope from '@pyroscope/nodejs';
 import { Logger } from '@nestjs/common';
 
@@ -7,6 +8,7 @@ export interface PyroscopeRuntimeConfig {
   readonly basicAuthUser?: string;
   readonly basicAuthPassword?: string;
   readonly env?: string;
+  readonly instance?: string;
 }
 
 export function initPyroscope(
@@ -16,6 +18,7 @@ export function initPyroscope(
     basicAuthUser: process.env.PYROSCOPE_BASIC_AUTH_USER,
     basicAuthPassword: process.env.PYROSCOPE_BASIC_AUTH_PASSWORD,
     env: process.env.NODE_ENV,
+    instance: process.env.HOSTNAME,
   },
   sdk: Pick<typeof Pyroscope, 'init' | 'start'> = Pyroscope,
 ): boolean {
@@ -32,6 +35,7 @@ export function initPyroscope(
     tags: {
       env: config.env?.trim() || 'development',
       service: 'raiz-viva-backend',
+      instance: config.instance?.trim() || hostname(),
     },
   });
   sdk.start();

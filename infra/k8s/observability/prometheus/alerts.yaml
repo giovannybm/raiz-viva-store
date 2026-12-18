@@ -7,7 +7,8 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: The backend metrics endpoint is unreachable through the Kubernetes Service.
+          summary: A backend pod metrics endpoint is unreachable.
+
       - alert: RaizBackendHigh5xxRate
         expr: |
           ((sum(increase(raiz_http_request_duration_seconds_count{status=~"5.."}[5m])) or vector(0))
@@ -18,6 +19,31 @@ groups:
           severity: warning
         annotations:
           summary: More than 5% of API responses are 5xx with at least 20 requests per 5 minutes.
+
+      - alert: RaizCheckoutErrorSpike
+        expr: sum(increase(raiz_checkout_attempts_total{status=~"ERROR|CONFLICT"}[10m])) >= 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Five or more checkout errors or stock conflicts occurred within 10 minutes.
+
+      - alert: RaizPostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: PostgreSQL is unreachable from postgres_exporter.
+
+      - alert: RaizPostgresConnectionsHigh
+        expr: sum(pg_stat_database_numbackends) / max(pg_settings_max_connections) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: PostgreSQL active connections exceed 80% of max_connections.
+
       - alert: RaizPostgresDiskLow
         expr: |
           kubelet_volume_stats_available_bytes{persistentvolumeclaim=~"pgdata-postgres-.*"}
@@ -27,3 +53,19 @@ groups:
           severity: warning
         annotations:
           summary: The filesystem backing the PostgreSQL PVC has less than 15% available.
+
+      - alert: RaizFaroCollectorDown
+        expr: up{job="alloy"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Grafana Alloy (Faro RUM and pod log collector) is unreachable.
+
+      - alert: RaizArgoAppDegraded
+        expr: argocd_app_info{health_status!="Healthy"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: An Argo CD application has remained non-Healthy for more than 5 minutes.

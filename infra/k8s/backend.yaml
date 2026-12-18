@@ -81,8 +81,6 @@ spec:
               value: "9464"
             - name: METRICS_HOST
               value: 0.0.0.0
-            - name: LOKI_PUSH_URL
-              value: http://loki.raiz-viva.svc.cluster.local:3100/loki/api/v1/push
             - name: DB_POOL_MAX
               value: "8"
             - name: DB_POOL_IDLE_MS

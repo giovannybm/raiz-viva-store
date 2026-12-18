@@ -4,7 +4,11 @@ evaluation_interval: 30s
 tests:
   - interval: 30s
     input_series:
-      - series: 'up{job="backend",instance="backend:9464"}'
+      - series: 'up{job="backend",instance="backend-abc"}'
+        values: '1 0+0x10'
+      - series: 'pg_up{job="postgres"}'
+        values: '1 0+0x10'
+      - series: 'up{job="alloy"}'
         values: '1 0+0x10'
     alert_rule_test:
       - eval_time: 2m
@@ -15,10 +19,26 @@ tests:
         exp_alerts:
           - exp_labels:
               job: backend
-              instance: backend:9464
+              instance: backend-abc
               severity: critical
             exp_annotations:
-              summary: The backend metrics endpoint is unreachable through the Kubernetes Service.
+              summary: A backend pod metrics endpoint is unreachable.
+      - eval_time: 2m
+        alertname: RaizPostgresDown
+        exp_alerts:
+          - exp_labels:
+              job: postgres
+              severity: critical
+            exp_annotations:
+              summary: PostgreSQL is unreachable from postgres_exporter.
+      - eval_time: 3m
+        alertname: RaizFaroCollectorDown
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              severity: warning
+            exp_annotations:
+              summary: Grafana Alloy (Faro RUM and pod log collector) is unreachable.
 
   - interval: 30s
     input_series:
@@ -39,6 +59,14 @@ tests:
         values: '14+0x30'
       - series: 'kubelet_volume_stats_capacity_bytes{persistentvolumeclaim="pgdata-postgres-0"}'
         values: '100+0x30'
+      - series: 'pg_stat_database_numbackends{datname="raiz_viva_db"}'
+        values: '85+0x30'
+      - series: 'pg_settings_max_connections'
+        values: '100+0x30'
+      - series: 'argocd_app_info{name="raiz-viva-app",health_status="Degraded"}'
+        values: '1+0x30'
+      - series: 'raiz_checkout_attempts_total{status="ERROR"}'
+        values: '0+1x30'
     alert_rule_test:
       - eval_time: 12m
         alertname: RaizBackendHigh5xxRate
@@ -55,3 +83,26 @@ tests:
               severity: warning
             exp_annotations:
               summary: The filesystem backing the PostgreSQL PVC has less than 15% available.
+      - eval_time: 12m
+        alertname: RaizPostgresConnectionsHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: PostgreSQL active connections exceed 80% of max_connections.
+      - eval_time: 12m
+        alertname: RaizArgoAppDegraded
+        exp_alerts:
+          - exp_labels:
+              name: raiz-viva-app
+              health_status: Degraded
+              severity: warning
+            exp_annotations:
+              summary: An Argo CD application has remained non-Healthy for more than 5 minutes.
+      - eval_time: 12m
+        alertname: RaizCheckoutErrorSpike
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Five or more checkout errors or stock conflicts occurred within 10 minutes.
