@@ -14,6 +14,16 @@ Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural p
 
 Grafana and Argo CD are available in **guest read-only mode**. Start with the [application architecture](#application-architecture), [deployment architecture](#infrastructure-and-gitops), or [telemetry architecture](#observability-architecture).
 
+## Try a Sandbox Checkout
+
+1. Open the [storefront](https://raizviva.giobadillo.dev/), note an in-stock product's available units, and add one to the cart.
+2. Open checkout, enter **fictitious** contact and delivery information, and use **Tarjetas de prueba (Sandbox)** to pick an approved or declined test card. Never enter a real card or personal data.
+3. Continue to the summary. Check the product subtotal, base fee, delivery fee, and final total before confirming.
+4. Confirm the payment and check the result. An approved order reduces available stock; a declined order leaves it unchanged. Return to the catalog and reload to check.
+5. For recovery, refresh mid-checkout. The checkout restores its draft without restoring PAN, CVC, payment tokens, or legal consent. If a transaction is already pending, the app can resume its status check; otherwise re-enter the sandbox card and confirm again when prompted.
+
+The automated checkout tests use mocked payment responses; the above steps exercise the live sandbox.
+
 ## Monorepo Architecture
 
 ```text
@@ -79,7 +89,7 @@ Grafana and Argo CD are available in **guest read-only mode**. Start with the [a
 | `pnpm dev` | Starts `@raiz-viva/shared` watch build, NestJS backend (`:3000`), and Vite frontend (`:5173`) |
 | `pnpm build` | Builds `@raiz-viva/shared`, `@raiz-viva/backend`, and `@raiz-viva/frontend` |
 | `pnpm test` | Runs automated test suites |
-| `pnpm test:coverage` | Runs backend Jest serially against local PostgreSQL 17, then frontend Vitest with V8. Both enforce at least 80% coverage for statements, branches, functions, and lines. |
+| `pnpm test:coverage` | Runs Jest against local PostgreSQL 17, then Jest with jsdom for the frontend. Both enforce at least 80% coverage for statements, branches, functions, and lines. |
 | `pnpm dev:tunnel` | Starts an optional local quick tunnel for sandbox webhook testing. |
 | `pnpm db:up` | Starts PostgreSQL 17 container via Docker Compose |
 | `pnpm db:migrate` | Applies Prisma 7 migrations to PostgreSQL |
@@ -96,7 +106,7 @@ Grafana and Argo CD are available in **guest read-only mode**. Start with the [a
 | **Backend API** | NestJS 12 (Clean / Hexagonal Architecture + Railway Oriented Programming `Result<T, E>`), Prisma 7 (`@prisma/adapter-pg`), `class-validator`, Helmet, Swagger/OpenAPI |
 | **Database** | PostgreSQL 17 Alpine (UUID v4 PKs, integer-cent COP amounts, `CHECK (stock >= 0)`, atomic row-level stock settlement) |
 | **Shared Contracts** | `@raiz-viva/shared` dual CJS/ESM workspace package (Zod v4 schemas, DTOs, COP fee/shipping constants) |
-| **Testing & Quality** | Jest 30 + Supertest (PostgreSQL 17 E2E + concurrency race tests), Vitest 5 + React Testing Library + V8 coverage (`>= 80%` enforced) |
+| **Testing & Quality** | Jest 30 across both apps, Supertest (PostgreSQL 17 E2E and concurrency tests), React Testing Library, jsdom and V8 coverage (`>= 80%` enforced) |
 | **Cloud & IaC** | Oracle Cloud Infrastructure (OCI ARM64), k3s, Traefik (OWASP security headers), Argo CD (GitOps), Terraform (`cloudflare` provider), Docker multi-stage ARM64 |
 | **CI/CD & Security** | GitHub Actions (`ubuntu-24.04-arm` native builds, GHCR, Trivy image scan, Terraform validate, automated `D-17` hygiene), Cloudflare Zero Trust Tunnel (0 public ports) |
 | **Observability** | Grafana 11.6, Prometheus (HTTP RED metrics, k3s metrics, and alert rules), kube-state-metrics, Grafana Loki (structured PCI-safe JSON logs), Grafana Alloy + Faro Web SDK (RUM, Web Vitals, product funnel analytics, React `ErrorBoundary`), Grafana Pyroscope (continuous wall-time and heap profiling) |
@@ -134,6 +144,14 @@ flowchart LR
 ```
 
 The browser sends card numbers and CVC directly to the sandbox gateway for tokenization. NestJS receives the token, calculates the totals on the server, and uses the idempotency key to make a retried checkout safe. The [database ERD](#database-model-erd) and [payment reconciliation notes](./docs/payment-reconciliation.md) document persistence and recovery.
+
+## AI-assisted Development
+
+- **Planning and review:** used GSD skills through the coding CLI to break down phases, review implementations, and turn acceptance criteria into verification checks.
+- **Design handoff:** used the **Google Stitch MCP** to reference the [public design project](https://stitch.google.com/projects/8401151321567228243) while implementing the storefront and checkout in React.
+- **Merge workflow:** new changes go through feature branches, pull requests, and GitHub Actions. Builds, Jest coverage, security checks and deployment evidence are the validation gates; AI output is not evidence by itself.
+
+AI tooling is not required to run the project. Internal plans, prompts, MCP credentials, and sandbox secrets are not part of the public repository.
 
 ## Infrastructure and GitOps
 
@@ -202,6 +220,12 @@ Prometheus provides HTTP rates and latency distributions; Loki gives request and
 | [Frontend · Funnel & RUM](https://grafana.giobadillo.dev/d/raiz-viva-frontend-funnel) | Distinct Faro sessions per stage, checkout outcomes, browser exceptions and p75 Web Vitals (LCP, INP, CLS). Stages are counted independently, not as ordered conversions. |
 | [Infrastructure & Alerts](https://grafana.giobadillo.dev/d/raiz-viva-infrastructure) | Node and pod CPU/memory, pod readiness and restarts, PostgreSQL disk headroom, scrape health and firing alerts. |
 
+### Log privacy and HTTPS evidence
+
+Structured backend logs keep operational fields (server-generated request ID, route template, status and latency). They omit raw transaction IDs, references, error messages, request bodies and customer details. If a checkout response includes a delivery address, stdout and Loki receive only the fixed marker `"direccion":"cll*****"`; the original address does not determine the marker. Faro keeps allowed funnel events, anonymous session IDs and numeric Web Vitals, without raw URLs or exception text. These rules apply to newly emitted telemetry.
+
+The storefront earned [A+ in MDN HTTP Observatory](https://developer.mozilla.org/en-US/observatory/analyze?host=raizviva.giobadillo.dev) on 2026-12-18: **135 points, 12/12 checks passed** (scan `141327902`). This is an HTTP-header assessment, not a full security audit.
+
 ### Alert rules
 
 | Signal | When it fires |
@@ -245,27 +269,27 @@ After starting, migrating, and seeding the local PostgreSQL 17 database as shown
 
 ### Backend — Jest 30, Supertest, PostgreSQL 17
 
-**24 suites · 235 tests passed** ([CI report](https://github.com/giovannybm/raiz-viva-store/actions/runs/50225423146))
+**24 suites · 236 tests passed**
 
 | Metric | Measured |
 |--------|---------:|
-| Statements | 95.07% |
-| Branches | 86.03% |
+| Statements | 95.36% |
+| Branches | 86.44% |
 | Functions | 92.34% |
-| Lines | 95.95% |
+| Lines | 96.25% |
 
 Coverage excludes test files, generated Prisma code (`src/generated/**`), bootstrap (`src/main.ts`), NestJS module wiring (`*.module.ts`), and type-only files (`*.types.ts`).
 
-### Frontend — Vitest 5, React Testing Library, V8
+### Frontend — Jest 30, jsdom, React Testing Library, V8
 
-**12 suites · 85 tests passed**
+**12 suites · 86 tests passed**
 
 | Metric | Measured |
 |--------|---------:|
-| Statements | 88.30% |
-| Branches | 85.65% |
-| Functions | 86.30% |
-| Lines | 88.49% |
+| Statements | 95.06% |
+| Branches | 88.01% |
+| Functions | 85.93% |
+| Lines | 95.06% |
 
 Coverage excludes spec files and test helpers (`src/test/**`), bootstrap (`src/main.tsx`), Vite declarations (`src/vite-env.d.ts`), and copy-owned Radix wrappers (`src/components/ui/**`).
 

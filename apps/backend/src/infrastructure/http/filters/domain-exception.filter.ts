@@ -87,10 +87,7 @@ export class DomainExceptionFilter implements ExceptionFilter {
       return;
     }
 
-    this.logger.error(
-      'Unhandled exception captured by DomainExceptionFilter',
-      exception instanceof Error ? exception.stack : String(exception),
-    );
+    this.logger.error('Unhandled exception captured by DomainExceptionFilter');
 
     const envelope: ApiErrorEnvelope = {
       statusCode: HttpStatus.INTERNAL_SERVER_ERROR,

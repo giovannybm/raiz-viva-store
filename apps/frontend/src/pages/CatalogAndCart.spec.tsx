@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { jest } from '@jest/globals';
+import { stubGlobal, unstubAllGlobals, stubEnv, unstubAllEnvs } from '@/test/stubs';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
@@ -106,12 +107,12 @@ function renderAppAt(
 describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
   beforeEach(() => {
     window.localStorage.clear();
-    vi.stubEnv('VITE_API_BASE_URL', '/api/v1');
+    stubEnv('VITE_API_BASE_URL', '/api/v1');
   });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
+    unstubAllGlobals();
+    unstubAllEnvs();
   });
 
   it('renders COP prices, stock badges, disables out-of-stock CTA, and filters/resets catalog', async () => {
@@ -230,9 +231,9 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
   });
 
   it('displays exact COP breakdown on /cart and opens Phase 4 CheckoutModal at Step 1', async () => {
-    vi.stubGlobal(
+    stubGlobal(
       'fetch',
-      vi.fn(async () =>
+      jest.fn(async () =>
         new Response(
           JSON.stringify({
             acceptanceToken: 'acc_tok_test',
@@ -374,7 +375,7 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
     let resolveFirst!: (res: Response) => void;
     let callCount = 0;
 
-    const fetchMock = vi.fn(() => {
+    const fetchMock = jest.fn(() => {
       callCount += 1;
       if (callCount === 1) {
         return new Promise<Response>((resolve) => {
@@ -388,7 +389,7 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
         ),
       );
     });
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const user = userEvent.setup();
     const store = createAppStore([]);
@@ -425,13 +426,13 @@ describe('CatalogPage, ProductDetailPage & CartPage behavioral flows', () => {
   });
 
   it('renders Producto no encontrado for /products/does-not-exist and supports stepper increment/decrement + add to cart', async () => {
-    const fetchMock = vi.fn(async () =>
+    const fetchMock = jest.fn(async () =>
       new Response(
         JSON.stringify({ code: 'PRODUCT_NOT_FOUND', message: 'Not found' }),
         { status: 404, headers: { 'Content-Type': 'application/json' } },
       ),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const { unmount } = renderAppAt('/products/does-not-exist');
 

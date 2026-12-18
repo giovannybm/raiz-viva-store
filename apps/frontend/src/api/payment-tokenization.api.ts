@@ -1,3 +1,4 @@
+import { viteEnv } from '@/lib/vite-env';
 import { stripCardDigits } from '@/lib/card-validation';
 
 export type CardTokenizationErrorCode = 'CONFIG_MISSING' | 'INVALID_CARD' | 'NETWORK';
@@ -42,8 +43,8 @@ const CONFIG_MISSING_MESSAGE =
   'La configuración de la pasarela de pagos no está disponible en este momento.';
 
 function resolveGatewayConfig(): { baseUrl: string; publicKey: string } {
-  const rawUrl = import.meta.env.VITE_PAYMENT_GATEWAY_URL;
-  const rawKey = import.meta.env.VITE_PAYMENT_PUBLIC_KEY;
+  const rawUrl = viteEnv.VITE_PAYMENT_GATEWAY_URL;
+  const rawKey = viteEnv.VITE_PAYMENT_PUBLIC_KEY;
 
   const baseUrl =
     typeof rawUrl === 'string' ? rawUrl.trim().replace(/\/+$/, '') : '';

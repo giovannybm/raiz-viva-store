@@ -1,3 +1,4 @@
+import { viteEnv } from '@/lib/vite-env';
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -24,7 +25,7 @@ interface BackendErrorShape {
 }
 
 function resolveApiBaseUrl(): string {
-  const configured = import.meta.env.VITE_API_BASE_URL;
+  const configured = viteEnv.VITE_API_BASE_URL;
   const base =
     typeof configured === 'string' && configured.trim().length > 0
       ? configured.trim()
@@ -73,7 +74,7 @@ function shouldRetryDevProxy(
   status: number | null,
   hasJsonBody: boolean,
 ): boolean {
-  if (!import.meta.env.DEV || import.meta.env.MODE === 'test') {
+  if (!viteEnv.DEV || viteEnv.MODE === 'test') {
     return false;
   }
   if (method !== 'GET') {

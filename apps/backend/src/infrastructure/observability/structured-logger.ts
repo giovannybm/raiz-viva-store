@@ -3,7 +3,10 @@ import { HttpException, type CallHandler, type ExecutionContext, type NestInterc
 import { DomainError } from '../../domain/errors/domain.error';
 import type { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
-import { redactSensitive } from './pci-redaction';
+import { ADDRESS_MASK, redactSensitive } from './pci-redaction';
+
+const PAYMENT_STATES = new Set(['PENDING', 'APPROVED', 'DECLINED', 'ERROR', 'VOIDED']);
+const HTTP_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 
 export interface StructuredLogEntry {
   readonly ts: string;
@@ -16,11 +19,9 @@ export interface StructuredLogEntry {
   readonly path: string;
   readonly statusCode: number;
   readonly durationMs: number;
-  readonly transactionId?: string;
-  readonly reference?: string;
   readonly paymentStatus?: string;
   readonly errorCode?: string;
-  readonly message?: string;
+  readonly direccion?: typeof ADDRESS_MASK;
 }
 
 export function emitStructuredLog(
@@ -51,18 +52,20 @@ export function emitStructuredLog(
 }
 
 function extractTransactionMetadata(body: unknown): {
-  transactionId?: string;
-  reference?: string;
   paymentStatus?: string;
+  direccion?: typeof ADDRESS_MASK;
 } {
   if (!body || typeof body !== 'object') {
     return {};
   }
   const rec = body as Record<string, unknown>;
+  if (typeof rec.transactionId !== 'string' || typeof rec.status !== 'string' || !PAYMENT_STATES.has(rec.status)) {
+    return {};
+  }
+  const delivery = rec.delivery as { address?: unknown } | undefined;
   return {
-    ...(typeof rec.transactionId === 'string' ? { transactionId: rec.transactionId } : {}),
-    ...(typeof rec.reference === 'string' ? { reference: rec.reference } : {}),
-    ...(typeof rec.status === 'string' && rec.transactionId ? { paymentStatus: rec.status } : {}),
+    paymentStatus: rec.status,
+    ...(typeof delivery?.address === 'string' && delivery.address.length > 0 ? { direccion: ADDRESS_MASK } : {}),
   };
 }
 
@@ -79,27 +82,21 @@ export class RequestLoggingInterceptor implements NestInterceptor {
     const http = context.switchToHttp();
     const req = http.getRequest<{
       method?: string;
-      originalUrl?: string;
-      url?: string;
-      headers?: Record<string, string | string[] | undefined>;
+      route?: { path?: unknown };
     }>();
     const res = http.getResponse<{
       statusCode?: number;
       setHeader?: (name: string, value: string) => void;
     }>();
 
-    const incomingId = req.headers?.['x-request-id'];
-    const requestId =
-      typeof incomingId === 'string' && incomingId.trim().length > 0
-        ? incomingId.trim().slice(0, 64)
-        : randomUUID();
+    // Never allow a client-controlled header to inject identifiers or text into Loki.
+    const requestId = randomUUID();
 
     res.setHeader?.('X-Request-Id', requestId);
 
     const startedAt = Date.now();
-    const method = req.method ?? 'UNKNOWN';
-    const rawPath = req.originalUrl ?? req.url ?? '/';
-    const path = rawPath.split('?')[0] ?? '/';
+    const method = req.method && HTTP_METHODS.has(req.method) ? req.method : 'UNKNOWN';
+    const path = typeof req.route?.path === 'string' ? req.route.path : 'unmatched';
     const service = 'raiz-viva-backend';
     const env = process.env.NODE_ENV ?? 'development';
 
@@ -115,7 +112,7 @@ export class RequestLoggingInterceptor implements NestInterceptor {
               level: statusCode >= 400 ? 'warn' : 'info',
               service,
               env,
-              event: txMeta.transactionId ? 'checkout.transaction' : 'http.request',
+              event: txMeta.paymentStatus ? 'checkout.transaction' : 'http.request',
               requestId,
               method,
               path,
@@ -127,15 +124,10 @@ export class RequestLoggingInterceptor implements NestInterceptor {
           );
         },
         error: (err: unknown) => {
-          const errObj = err as {
-            status?: number;
-            statusCode?: number;
-            code?: string;
-            message?: string;
-          };
           const statusCode = err instanceof DomainError ? err.httpStatus
-            : err instanceof HttpException ? err.getStatus()
-            : errObj?.statusCode ?? errObj?.status ?? 500;
+            : err instanceof HttpException ? err.getStatus() : 500;
+          const errorCode = err instanceof DomainError ? err.code
+            : err instanceof HttpException ? 'HTTP_ERROR' : 'INTERNAL_SERVER_ERROR';
           emitStructuredLog(
             {
               ts: new Date().toISOString(),
@@ -148,8 +140,7 @@ export class RequestLoggingInterceptor implements NestInterceptor {
               path,
               statusCode,
               durationMs: Date.now() - startedAt,
-              ...(typeof errObj?.code === 'string' ? { errorCode: errObj.code } : {}),
-              ...(typeof errObj?.message === 'string' ? { message: errObj.message } : {}),
+              errorCode,
             },
             this.writer,
           );

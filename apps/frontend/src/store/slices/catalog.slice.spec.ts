@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import type { ProductDto } from '@raiz-viva/shared';
 import { formatCOP } from '@/lib/format-currency';
 import {

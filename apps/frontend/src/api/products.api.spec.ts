@@ -1,23 +1,24 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { jest } from '@jest/globals';
+import { stubGlobal, unstubAllGlobals, stubEnv, unstubAllEnvs } from '@/test/stubs';
 import { fetchProductByIdOrSlug, fetchProducts } from './products.api';
 
 describe('products.api', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_API_BASE_URL', '/api/v1');
+    stubEnv('VITE_API_BASE_URL', '/api/v1');
   });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
+    unstubAllGlobals();
+    unstubAllEnvs();
   });
 
   it('requests /products with no query string when params are empty or whitespace', async () => {
-    const fetchMock = vi.fn().mockImplementation(() =>
+    const fetchMock = jest.fn<typeof fetch>().mockImplementation(() =>
       Promise.resolve(
         new Response(JSON.stringify({ items: [], total: 0 }), { status: 200 }),
       ),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     await fetchProducts();
     await fetchProducts({ q: '   ' });
@@ -27,10 +28,10 @@ describe('products.api', () => {
   });
 
   it('serializes trimmed q, category, certification, and sort query parameters', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
+    const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ items: [], total: 0 }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     await fetchProducts({
       q: '  cúrcuma orgánica  ',
@@ -49,10 +50,10 @@ describe('products.api', () => {
   });
 
   it('URL-encodes idOrSlug in fetchProductByIdOrSlug', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
+    const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ id: 'p-1', slug: 'te verde/matcha' }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     await fetchProductByIdOrSlug('te verde/matcha');
 

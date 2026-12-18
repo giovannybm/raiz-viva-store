@@ -1,6 +1,6 @@
+import { jest } from '@jest/globals';
 import { render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Faro } from '@grafana/faro-web-sdk';
+import { TransportItemType, type Faro } from '@grafana/faro-web-sdk';
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary';
 import { createAppStore } from '@/store';
 import { resetFilters } from '@/store/slices/catalog.slice';
@@ -10,13 +10,14 @@ import {
   initFrontendObservability,
   resetFrontendObservabilityForTest,
   sanitizeEventAttributes,
+  sanitizeFaroItem,
   trackProductEvent,
 } from './observability';
 
 describe('Frontend Observability (Grafana Faro & ErrorBoundary)', () => {
   afterEach(() => {
     resetFrontendObservabilityForTest();
-    vi.restoreAllMocks();
+    jest.restoreAllMocks();
   });
 
   it('strips PCI and PII keys and PAN-like values from product event attributes', () => {
@@ -36,8 +37,34 @@ describe('Frontend Observability (Grafana Faro & ErrorBoundary)', () => {
     });
   });
 
+  it('strips URLs, user metadata and free-form text before sending RUM', () => {
+    const meta = {
+      page: { url: 'https://example.test/?token=secret' },
+      user: { email: 'customer@example.com' },
+      session: { id: 'session-123', attributes: { address: 'Calle 52' } },
+    };
+    const timestamp = new Date().toISOString();
+    const event = sanitizeFaroItem({ type: TransportItemType.EVENT, meta, payload: {
+      name: 'checkout_outcome', timestamp, attributes: { status: 'APPROVED', direccion: 'Calle 52', token: 'secret' },
+    } });
+    expect(event?.payload).toEqual({ name: 'checkout_outcome', timestamp, attributes: { status: 'APPROVED' } });
+    expect(event?.meta.session).toEqual({ id: 'session-123' });
+    const error = sanitizeFaroItem({ type: TransportItemType.EXCEPTION, meta, payload: {
+      timestamp, type: 'TypeError', value: 'Calle 52', context: { email: 'customer@example.com' },
+    } });
+    expect(error?.payload).toEqual({ timestamp, type: 'BrowserError', value: '[REDACTED]' });
+    expect(JSON.stringify({ event, error })).not.toMatch(/Calle|customer@example|example.test|secret/);
+    const vital = sanitizeFaroItem({ type: TransportItemType.MEASUREMENT, meta, payload: {
+      timestamp, type: 'web-vitals', values: { lcp: 420, cls: 0.02, other: 123456 },
+    } });
+    expect(vital?.payload).toEqual({ timestamp, type: 'web-vitals', values: { lcp: 420, cls: 0.02 } });
+    expect(sanitizeFaroItem({ type: TransportItemType.EVENT, meta, payload: {
+      name: 'unexpected', timestamp,
+    } })).toBeNull();
+  });
+
   it('stays no-op when VITE_FARO_COLLECTOR_URL is unset', () => {
-    const initializer = vi.fn();
+    const initializer = jest.fn<typeof import('@grafana/faro-web-sdk').initializeFaro>();
     expect(initFrontendObservability('', 'sandbox', initializer)).toBeNull();
     expect(initializer).not.toHaveBeenCalled();
     expect(() => trackProductEvent('product_viewed', { slug: 'matcha' })).not.toThrow();
@@ -45,7 +72,7 @@ describe('Frontend Observability (Grafana Faro & ErrorBoundary)', () => {
   });
 
   it('tracks checkout progress only on forward transitions, with no draft data', () => {
-    const pushEvent = vi.fn();
+    const pushEvent = jest.fn();
     initFrontendObservability('https://example.com/collect', 'test', () => (
       { api: { pushEvent } } as unknown as Faro
     ));
@@ -67,10 +94,10 @@ describe('Frontend Observability (Grafana Faro & ErrorBoundary)', () => {
   });
 
   it('initializes Faro and forwards sanitized product events and React ErrorBoundary crashes', () => {
-    const pushEvent = vi.fn();
-    const pushError = vi.fn();
+    const pushEvent = jest.fn();
+    const pushError = jest.fn();
     const fakeFaro = { api: { pushEvent, pushError } } as unknown as Faro;
-    const initializer = vi.fn(() => fakeFaro);
+    const initializer = jest.fn(() => fakeFaro);
 
     initFrontendObservability('https://grafana.giobadillo.dev/collect', 'sandbox', initializer);
     expect(initializer).toHaveBeenCalledTimes(1);
@@ -81,7 +108,7 @@ describe('Frontend Observability (Grafana Faro & ErrorBoundary)', () => {
       quantity: '1',
     });
 
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    jest.spyOn(console, 'error').mockImplementation(() => {});
     function BrokenChild(): never {
       throw new Error('UI crash test');
     }

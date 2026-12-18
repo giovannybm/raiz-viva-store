@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { jest } from '@jest/globals';
+import { stubGlobal, unstubAllGlobals, stubEnv, unstubAllEnvs } from '@/test/stubs';
 import { ApiError, fetchJson } from './api-client';
 
 function makeResponse(
@@ -14,12 +15,12 @@ function makeResponse(
 
 describe('api-client', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_API_BASE_URL', '/api/v1');
+    stubEnv('VITE_API_BASE_URL', '/api/v1');
   });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
+    unstubAllGlobals();
+    unstubAllEnvs();
   });
 
   it('constructs ApiError with status, code, message, and optional details', () => {
@@ -33,11 +34,11 @@ describe('api-client', () => {
   });
 
   it('normalizes trailing slashes in base URL and leading slashes in path', async () => {
-    vi.stubEnv('VITE_API_BASE_URL', 'https://api.raizviva.test/v1///');
-    const fetchMock = vi.fn().mockResolvedValue(
+    stubEnv('VITE_API_BASE_URL', 'https://api.raizviva.test/v1///');
+    const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(
       makeResponse(JSON.stringify({ ok: true }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const data = await fetchJson<{ ok: boolean }>('health');
 
@@ -49,11 +50,11 @@ describe('api-client', () => {
   });
 
   it('falls back to /api/v1 when VITE_API_BASE_URL is blank and preserves custom Accept header', async () => {
-    vi.stubEnv('VITE_API_BASE_URL', '   ');
-    const fetchMock = vi.fn().mockResolvedValue(
+    stubEnv('VITE_API_BASE_URL', '   ');
+    const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(
       makeResponse(JSON.stringify({ ok: true }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     await fetchJson('/products', {
       headers: { Accept: 'application/vnd.raizviva+json' },
@@ -65,7 +66,7 @@ describe('api-client', () => {
   });
 
   it('parses nested error.{code,message,details} payloads into ApiError', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
+    const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(
       makeResponse(
         JSON.stringify({
           error: {
@@ -77,7 +78,7 @@ describe('api-client', () => {
         { status: 409, statusText: 'Conflict' },
       ),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     await expect(fetchJson('/checkout', { method: 'POST' })).rejects.toMatchObject({
       name: 'ApiError',
@@ -89,7 +90,7 @@ describe('api-client', () => {
   });
 
   it('parses flat {code,message,details} error payloads into ApiError', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
+    const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(
       makeResponse(
         JSON.stringify({
           code: 'VALIDATION_ERROR',
@@ -99,7 +100,7 @@ describe('api-client', () => {
         { status: 400, statusText: 'Bad Request' },
       ),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     await expect(fetchJson('/checkout', { method: 'POST' })).rejects.toMatchObject({
       name: 'ApiError',
@@ -111,8 +112,8 @@ describe('api-client', () => {
   });
 
   it('falls back to HTTP_<status> and statusText on non-JSON or empty error bodies', async () => {
-    const fetchMock = vi
-      .fn()
+    const fetchMock = jest
+      .fn<typeof fetch>()
       .mockResolvedValueOnce(
         new Response('<html>502 Bad Gateway</html>', {
           status: 502,
@@ -125,7 +126,7 @@ describe('api-client', () => {
           statusText: '',
         }),
       );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     await expect(fetchJson('/products')).rejects.toMatchObject({
       name: 'ApiError',
@@ -143,8 +144,8 @@ describe('api-client', () => {
   });
 
   it('uses statusText and default message when JSON object lacks code/message strings', async () => {
-    const fetchMock = vi
-      .fn()
+    const fetchMock = jest
+      .fn<typeof fetch>()
       .mockResolvedValueOnce(
         makeResponse(JSON.stringify({ error: { code: 123, message: null } }), {
           status: 422,
@@ -157,7 +158,7 @@ describe('api-client', () => {
           statusText: '',
         }),
       );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     await expect(fetchJson('/checkout', { method: 'POST' })).rejects.toMatchObject({
       status: 422,
@@ -174,11 +175,11 @@ describe('api-client', () => {
 
   it('returns null when an OK response has an empty body and propagates network errors', async () => {
     const networkFailure = new TypeError('Failed to fetch');
-    const fetchMock = vi
-      .fn()
+    const fetchMock = jest
+      .fn<typeof fetch>()
       .mockResolvedValueOnce(new Response('', { status: 200 }))
       .mockRejectedValueOnce(networkFailure);
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const empty = await fetchJson<null>('/noop');
     expect(empty).toBeNull();

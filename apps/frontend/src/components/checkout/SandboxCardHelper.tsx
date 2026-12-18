@@ -1,3 +1,4 @@
+import { viteEnv } from '@/lib/vite-env';
 import { FlaskConical } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -31,7 +32,7 @@ function SandboxCardHelper({
   onSelectCard,
   paymentEnv,
 }: SandboxCardHelperProps) {
-  const resolvedEnv = paymentEnv ?? import.meta.env.VITE_PAYMENT_ENV;
+  const resolvedEnv = paymentEnv ?? viteEnv.VITE_PAYMENT_ENV;
 
   if (resolvedEnv !== 'sandbox') {
     return null;

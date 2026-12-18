@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { jest } from '@jest/globals';
+import { stubGlobal, unstubAllGlobals, stubEnv, unstubAllEnvs } from '@/test/stubs';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
@@ -188,10 +189,10 @@ async function fillStep1Form(
 describe('CheckoutModal End-to-End Behavioral Flows', () => {
   beforeEach(() => {
     window.localStorage.clear();
-    vi.stubEnv('VITE_API_BASE_URL', '/api/v1');
-    vi.stubEnv('VITE_PAYMENT_GATEWAY_URL', GATEWAY_URL);
-    vi.stubEnv('VITE_PAYMENT_PUBLIC_KEY', GATEWAY_PUBLIC_KEY);
-    vi.stubEnv('VITE_PAYMENT_ENV', 'sandbox');
+    stubEnv('VITE_API_BASE_URL', '/api/v1');
+    stubEnv('VITE_PAYMENT_GATEWAY_URL', GATEWAY_URL);
+    stubEnv('VITE_PAYMENT_PUBLIC_KEY', GATEWAY_PUBLIC_KEY);
+    stubEnv('VITE_PAYMENT_ENV', 'sandbox');
 
     // jsdom shims for Radix UI Select / Scroll
     if (!Element.prototype.hasPointerCapture) {
@@ -206,20 +207,20 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
   });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
+    unstubAllGlobals();
+    unstubAllEnvs();
     window.localStorage.clear();
   });
 
   it('validates Step 1, gates Sandbox accordion by VITE_PAYMENT_ENV, advances to Step 2, and preserves fields on Editar datos', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/checkout/acceptance')) {
         return jsonResponse(ACCEPTANCE_TOKENS);
       }
       return jsonResponse({ items: [TEST_PRODUCT] });
     });
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const user = userEvent.setup();
     const { unmount } = renderCheckoutApp();
@@ -294,7 +295,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
     unmount();
 
     // Simulate a fresh mount from disk in production: no raw card or legal consent is restored.
-    vi.stubEnv('VITE_PAYMENT_ENV', 'production');
+    stubEnv('VITE_PAYMENT_ENV', 'production');
     renderCheckoutApp({ preloadedCheckout: loadPersistedCheckout() });
     await user.click(
       screen.getByRole('button', { name: /pagar con tarjeta de crédito/i }),
@@ -313,7 +314,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
   });
 
   it('focuses invalid Radix, card and legal controls in order, and blocks until both consents are given', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) =>
+    stubGlobal('fetch', jest.fn(async (input: RequestInfo | URL) =>
       String(input).endsWith('/checkout/acceptance')
         ? jsonResponse(ACCEPTANCE_TOKENS)
         : jsonResponse({ items: [TEST_PRODUCT] }),
@@ -383,7 +384,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
       null;
     let productsRefreshCount = 0;
 
-    const fetchMock = vi.fn(
+    const fetchMock = jest.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
 
@@ -423,7 +424,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
         return jsonResponse({}, 404);
       },
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const user = userEvent.setup();
     const { store } = renderCheckoutApp();
@@ -520,7 +521,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
 
     let firstIdempotencyKey: string | null = null;
 
-    const fetchMock = vi.fn(
+    const fetchMock = jest.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url.endsWith('/checkout/acceptance')) {
@@ -543,7 +544,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
         return jsonResponse({ items: [TEST_PRODUCT], total: 1 });
       },
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const user = userEvent.setup();
     const { store } = renderCheckoutApp();
@@ -620,7 +621,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
       status: TransactionStatus.APPROVED,
     });
 
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith(`/transactions/${TX_PENDING_ID}`)) {
         statusCalls += 1;
@@ -633,7 +634,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
       }
       return jsonResponse({}, 404);
     });
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const persistedDraft: PersistedCheckoutDraft = {
       step: 3,
@@ -684,7 +685,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
   it('handles 409 INSUFFICIENT_STOCK by refreshing catalog and showing Inventario actualizado', async () => {
     let productsRefreshCount = 0;
 
-    const fetchMock = vi.fn(
+    const fetchMock = jest.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url.endsWith('/checkout/acceptance')) {
@@ -715,7 +716,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
         return jsonResponse({}, 404);
       },
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const user = userEvent.setup();
     renderCheckoutApp();
@@ -749,7 +750,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
   it('handles 409 COMPENSATION_PENDING by fetching reference via GET /transactions/:id, clearing checkout, and hiding retry CTA', async () => {
     let transactionLookupCalled = false;
 
-    const fetchMock = vi.fn(
+    const fetchMock = jest.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url.endsWith('/checkout/acceptance')) {
@@ -793,7 +794,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
         return jsonResponse({}, 404);
       },
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const user = userEvent.setup();
     renderCheckoutApp();
@@ -861,7 +862,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
         },
       });
 
-      const fetchMock = vi.fn(
+      const fetchMock = jest.fn(
         async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = String(input);
           if (url.endsWith('/checkout/acceptance')) {
@@ -880,7 +881,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
           return jsonResponse({ items: [TEST_PRODUCT], total: 1 });
         },
       );
-      vi.stubGlobal('fetch', fetchMock);
+      stubGlobal('fetch', fetchMock);
 
       const user = userEvent.setup();
       const { store } = renderCheckoutApp();
@@ -936,7 +937,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
   ])(
     'surfaces tokenization $label error and preserves Step 1 form state on retry',
     async ({ gatewayStatus, expectedText }) => {
-      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.endsWith('/checkout/acceptance')) {
           return jsonResponse(ACCEPTANCE_TOKENS);
@@ -946,7 +947,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
         }
         return jsonResponse({ items: [TEST_PRODUCT], total: 1 });
       });
-      vi.stubGlobal('fetch', fetchMock);
+      stubGlobal('fetch', fetchMock);
 
       const user = userEvent.setup();
       const { store } = renderCheckoutApp();
@@ -985,7 +986,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
     const sentKeys: string[] = [];
     let checkoutAttempts = 0;
 
-    const fetchMock = vi.fn(
+    const fetchMock = jest.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url.endsWith('/checkout/acceptance')) {
@@ -1014,7 +1015,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
         return jsonResponse({}, 404);
       },
     );
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const user = userEvent.setup();
     renderCheckoutApp();
@@ -1050,7 +1051,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
   it('recovers from GET /checkout/acceptance failure via retry button and verifies SandboxCardHelper PCI isolation', async () => {
     let acceptanceCalls = 0;
 
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/checkout/acceptance')) {
         acceptanceCalls += 1;
@@ -1064,7 +1065,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
       }
       return jsonResponse({ items: [TEST_PRODUCT], total: 1 });
     });
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const user = userEvent.setup();
     const { store } = renderCheckoutApp();
