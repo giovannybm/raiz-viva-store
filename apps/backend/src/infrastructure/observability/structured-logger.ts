@@ -4,6 +4,7 @@ import { DomainError } from '../../domain/errors/domain.error';
 import type { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { ADDRESS_MASK, redactSensitive } from './pci-redaction';
+import { getActiveMetricsRecorder } from './http-metrics';
 
 const PAYMENT_STATES = new Set(['PENDING', 'APPROVED', 'DECLINED', 'ERROR', 'VOIDED']);
 const HTTP_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
@@ -103,9 +104,18 @@ export class RequestLoggingInterceptor implements NestInterceptor {
     return next.handle().pipe(
       tap({
         next: (responseBody) => {
-          if (path === '/api/v1/health') return;
+          if (path === '/api/v1/health' || path === '/api/v1/health/live') return;
           const statusCode = res.statusCode ?? 200;
           const txMeta = extractTransactionMetadata(responseBody);
+          const metrics = getActiveMetricsRecorder();
+          if (metrics) {
+            if (method === 'POST' && path === '/api/v1/checkout' && txMeta.paymentStatus) {
+              const totalInCents = (responseBody as { totalInCents?: unknown } | undefined)?.totalInCents;
+              metrics.recordCheckout(txMeta.paymentStatus, typeof totalInCents === 'number' ? totalInCents : undefined);
+            } else if (method === 'POST' && path === '/api/v1/payments/events') {
+              metrics.recordWebhook('processed');
+            }
+          }
           emitStructuredLog(
             {
               ts: new Date().toISOString(),
@@ -128,6 +138,14 @@ export class RequestLoggingInterceptor implements NestInterceptor {
             : err instanceof HttpException ? err.getStatus() : 500;
           const errorCode = err instanceof DomainError ? err.code
             : err instanceof HttpException ? 'HTTP_ERROR' : 'INTERNAL_SERVER_ERROR';
+          const metrics = getActiveMetricsRecorder();
+          if (metrics) {
+            if (method === 'POST' && path === '/api/v1/checkout') {
+              metrics.recordCheckout(statusCode === 409 ? 'CONFLICT' : 'ERROR');
+            } else if (method === 'POST' && path === '/api/v1/payments/events') {
+              metrics.recordWebhook('error');
+            }
+          }
           emitStructuredLog(
             {
               ts: new Date().toISOString(),

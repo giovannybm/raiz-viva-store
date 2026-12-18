@@ -6,11 +6,15 @@ namespace: raiz-viva
 resources:
   - observability.yaml
   - metrics.yaml
+  - postgres-exporter.yaml
 
 configMapGenerator:
   - name: alloy-config
     files:
       - alloy/config.alloy
+  - name: loki-config
+    files:
+      - loki/loki.yaml
   - name: prometheus-config
     files:
       - prometheus/prometheus.yaml
@@ -19,6 +23,7 @@ configMapGenerator:
     files:
       - grafana/provisioning/dashboards/dashboards.yaml
       - grafana/provisioning/datasources/datasources.yaml
+      - grafana/provisioning/alerting/alerting.yaml
   - name: grafana-dashboards
     files:
       - grafana/dashboards/raiz-viva-overview.json

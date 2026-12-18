@@ -1,3 +1,7 @@
+// Consolidated telemetry ingestion:
+// 1. Browser RUM / product events via Grafana Faro (:12347)
+// 2. Kubernetes pod stdout/stderr logs in namespace raiz-viva
+
 faro.receiver "raiz_viva" {
   // Index only the low-cardinality signal type; session IDs stay in the log body.
   extra_log_labels = { kind = "", service_name = "raiz-viva-faro" }
@@ -12,6 +16,44 @@ faro.receiver "raiz_viva" {
   output {
     logs = [loki.write.local.receiver]
   }
+}
+
+discovery.kubernetes "raiz_viva_pods" {
+  role = "pod"
+  namespaces {
+    names = ["raiz-viva"]
+  }
+}
+
+discovery.relabel "raiz_viva_pod_logs" {
+  targets = discovery.kubernetes.raiz_viva_pods.targets
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+    regex         = "(backend|frontend|postgres)"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+    replacement   = "raiz-viva-$1"
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label  = "pod"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "namespace"
+  }
+}
+
+loki.source.kubernetes "raiz_viva_pods" {
+  targets    = discovery.relabel.raiz_viva_pod_logs.output
+  forward_to = [loki.write.local.receiver]
 }
 
 loki.write "local" {

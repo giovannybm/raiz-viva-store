@@ -80,3 +80,19 @@ scrape_configs:
       - source_labels: [__name__]
         regex: 'argocd_app_info|argocd_app_sync_total'
         action: keep
+
+  - job_name: postgres
+    static_configs:
+      - targets: [postgres-exporter:9187]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'pg_up|pg_stat_database_(numbackends|xact_commit|xact_rollback|deadlocks)|pg_settings_max_connections|pg_locks_count'
+        action: keep
+
+  - job_name: alloy
+    static_configs:
+      - targets: [alloy:12345]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'faro_receiver_.*|loki_write_(sent|dropped)_entries_total'
+        action: keep

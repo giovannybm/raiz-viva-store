@@ -4,6 +4,7 @@ import { InsufficientStockError } from '../../domain/errors/domain.error';
 import { redactSensitive, redactString } from './pci-redaction';
 import { emitStructuredLog, RequestLoggingInterceptor } from './structured-logger';
 import { initPyroscope } from './pyroscope';
+import { createHttpMetrics } from './http-metrics';
 
 describe('Backend Observability (PCI Redaction, Structured Logs & Pyroscope)', () => {
   describe('redactSensitive', () => {
@@ -178,9 +179,31 @@ describe('Backend Observability (PCI Redaction, Structured Logs & Pyroscope)', (
           appName: 'raiz-viva-backend',
           basicAuthUser: 'user',
           basicAuthPassword: 'secret',
+          tags: expect.objectContaining({
+            env: 'production',
+            service: 'raiz-viva-backend',
+            instance: expect.any(String),
+          }),
         }),
       );
       expect(sdk.start).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Business Prometheus Metrics', () => {
+    it('tracks checkout outcomes, approved COP revenue, and webhook counts', async () => {
+      const metrics = createHttpMetrics();
+      metrics.recordCheckout('APPROVED', 12500000);
+      metrics.recordCheckout('CONFLICT');
+      metrics.recordWebhook('processed');
+      metrics.recordWebhook('error');
+
+      const exposition = await metrics.registry.metrics();
+      expect(exposition).toContain('raiz_checkout_attempts_total{status="APPROVED"} 1');
+      expect(exposition).toContain('raiz_checkout_attempts_total{status="CONFLICT"} 1');
+      expect(exposition).toContain('raiz_checkout_revenue_cop_total 125000');
+      expect(exposition).toContain('raiz_payment_webhooks_total{outcome="processed"} 1');
+      expect(exposition).toContain('raiz_payment_webhooks_total{outcome="error"} 1');
     });
   });
 });
