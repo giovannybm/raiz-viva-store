@@ -17,5 +17,5 @@ images:
     newTag: sha-afff298
     digest: sha256:756a67eeb01a3749ce0e4b4dd822d5487973f31d83faa6a9dfe1f72514ad0069
   - name: ghcr.io/giovannybm/raiz-viva-store-frontend
-    newTag: sha-57cb9af
-    digest: sha256:bdd34b040894153d555a96ca004b9a248ba89ca25d6d1eab3ab2bed2ea5573f2
+    newTag: sha-6a16b78
+    digest: sha256:73306a2c07f4fc5c6c49eadf934f52ea129ed32d05ac3d2a8a087a23146f6bc9
