@@ -179,6 +179,7 @@ Deployed on **Oracle Cloud Infrastructure (OCI ARM64)** running **k3s + Traefik 
 - **API Health Check:** [https://raizviva.giobadillo.dev/api/v1/health](https://raizviva.giobadillo.dev/api/v1/health)
 - **Grafana Observability (Guest Read-Only, no login required):** [https://grafana.giobadillo.dev/d/raiz-viva-overview](https://grafana.giobadillo.dev/d/raiz-viva-overview) (Loki transactional logs, Faro RUM & product analytics, Pyroscope CPU flamegraphs)
 - **Argo CD GitOps UI (Guest Read-Only, no login required):** [https://argocd.giobadillo.dev](https://argocd.giobadillo.dev)
+- **UI/UX Design System & Screens (Google Stitch — Public Read-Only):** [https://stitch.google.com/projects/8401151321567228243](https://stitch.google.com/projects/8401151321567228243)
 
 ## Local Endpoints
 
