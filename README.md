@@ -12,7 +12,7 @@ Full-stack e-commerce and shopping cart monorepo for **Raíz Viva**, a natural p
 | **GitOps** | [Argo CD](https://argocd.giobadillo.dev/) · [GitHub Actions](https://github.com/giovannybm/raiz-viva-store/actions) |
 | **Design** | [Google Stitch project](https://stitch.google.com/projects/8401151321567228243) |
 
-Grafana and Argo CD are available in **guest read-only mode**. Start with the [application architecture](#application-architecture), [deployment architecture](#infrastructure-and-gitops), or [telemetry architecture](#observability-architecture).
+Grafana and Argo CD are available in **guest read-only mode**. Start with the [application architecture](#application-architecture), [deployment architecture](#infrastructure-and-gitops), [telemetry architecture](#observability-architecture), or [AI-assisted development workflow](#ai-assisted-development).
 
 ## Try a Sandbox Checkout
 
@@ -147,11 +147,15 @@ The browser sends card numbers and CVC directly to the sandbox gateway for token
 
 ## AI-assisted Development
 
-- **Planning and review:** used GSD skills through the coding CLI to break down phases, review implementations, and turn acceptance criteria into verification checks.
-- **Design handoff:** used the **Google Stitch MCP** to reference the [public design project](https://stitch.google.com/projects/8401151321567228243) while implementing the storefront and checkout in React.
-- **Merge workflow:** new changes go through feature branches, pull requests, and GitHub Actions. Builds, Jest coverage, security checks and deployment evidence are the validation gates; AI output is not evidence by itself.
+Raíz Viva used the **Pi coding CLI** as a development assistant, **GSD skills** to structure the work, and **Google Stitch MCP** to bring design context into implementation.
 
-AI tooling is not required to run the project. Internal plans, prompts, MCP credentials, and sandbox secrets are not part of the public repository.
+| Stage | How AI was used | Evidence in the repository |
+|---|---|---|
+| Plan and implement | GSD planning and execution skills broke the assessment into phases and converted requirements into acceptance checks. | [Application architecture](#application-architecture) and [backend use cases](./apps/backend/src/application). |
+| Translate design to code | Stitch MCP provided the screen and design-system reference. The storefront, cart and checkout were implemented in React rather than treating generated screens as production code. | [Public Stitch project](https://stitch.google.com/projects/8401151321567228243) and [checkout components](./apps/frontend/src/components/checkout). |
+| Review and verify | GSD review and security skills helped inspect edge cases such as checkout recovery, duplicate submissions and telemetry privacy. Automated tests verify behavior independently of the assistant. | [Checkout recovery tests](./apps/frontend/src/components/checkout/CheckoutFlow.spec.tsx), [backend log redaction tests](./apps/backend/src/infrastructure/observability/observability.spec.ts), and [GitHub Actions](https://github.com/giovannybm/raiz-viva-store/actions). |
+
+New changes are submitted through feature branches and pull requests. Build, Jest coverage, and CI checks are the verification gates; AI suggestions do not count as evidence on their own. No AI tooling is needed to run the app. Internal plans, prompts, MCP credentials, and sandbox secrets are not published in the repository.
 
 ## Infrastructure and GitOps
 
