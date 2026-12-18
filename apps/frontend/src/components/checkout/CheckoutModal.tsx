@@ -632,10 +632,11 @@ export function CheckoutModal() {
       <DialogContent
         ref={dialogRef}
         showCloseButton={false}
+        onPointerDownOutside={(event) => {
+          event.preventDefault();
+        }}
         onInteractOutside={(event) => {
-          if (isProcessing) {
-            event.preventDefault();
-          }
+          event.preventDefault();
         }}
         onEscapeKeyDown={(event) => {
           if (isProcessing) {
