@@ -39,7 +39,11 @@ import {
   type CardBrand,
   type EphemeralCardFormState,
 } from '@/lib/card-validation';
-import { COLOMBIA_DEPARTMENTS } from '@/lib/colombia-departments';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import {
+  COLOMBIA_DEPARTMENTS,
+  getCitiesForDepartment,
+} from '@/lib/colombia-departments';
 import { formatCOP } from '@/lib/format-currency';
 import type {
   CartPricingSummary,
@@ -83,8 +87,8 @@ const FIELD_ORDER: Step1FieldKey[] = [
   'email',
   'phone',
   'address',
-  'city',
   'department',
+  'city',
   'postalCode',
   'notes',
   'cardNumber',
@@ -224,13 +228,15 @@ export function CheckoutStepDeliveryCard({
     },
   });
   const { field: departmentField } = useController({ name: 'department', control });
+  const { field: cityField } = useController({ name: 'city', control });
   const { field: installmentsField } = useController({ name: 'installments', control });
+  const availableCities = getCitiesForDepartment(departmentField.value);
 
   const detectedBrand = detectCardBrand(card.number);
   const totalUnits = items.reduce((sum, item) => sum + item.quantity, 0);
 
   const registerDraftText = (
-    field: Exclude<keyof DraftFields, 'department' | 'installments'>,
+    field: Exclude<keyof DraftFields, 'department' | 'city' | 'installments'>,
     persist: (value: string) => void,
   ) => register(field, {
     onChange: (event) => {
@@ -424,21 +430,77 @@ export function CheckoutStepDeliveryCard({
                 )}
               </div>
 
-              {/* City + Department */}
+              {/* Department + City (cascading searchable Colombia catalog) */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1">
+                  <Label htmlFor="checkout-department">Departamento *</Label>
+                  <SearchableSelect
+                    id="checkout-department"
+                    ref={departmentField.ref}
+                    value={departmentField.value}
+                    options={COLOMBIA_DEPARTMENTS}
+                    placeholder="Selecciona departamento"
+                    searchPlaceholder="Buscar departamento..."
+                    emptyMessage="No encontramos ese departamento"
+                    onBlur={departmentField.onBlur}
+                    onValueChange={(value) => {
+                      const nextCities = getCitiesForDepartment(value);
+                      const nextCity =
+                        nextCities.length === 1
+                          ? nextCities[0]!
+                          : nextCities.includes(cityField.value)
+                            ? cityField.value
+                            : '';
+                      departmentField.onChange(value);
+                      cityField.onChange(nextCity);
+                      onDeliveryChange({ department: value, city: nextCity });
+                      clearErrors(
+                        nextCity ? ['department', 'city'] : ['department'],
+                      );
+                    }}
+                    aria-invalid={Boolean(errors.department)}
+                    aria-describedby={
+                      errors.department
+                        ? 'checkout-department-error'
+                        : undefined
+                    }
+                  />
+                  {errors.department && (
+                    <p
+                      id="checkout-department-error"
+                      role="alert"
+                      className="text-xs font-semibold text-[#BA1A1A]"
+                    >
+                      {errors.department.message}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1">
                   <Label htmlFor="checkout-city">Ciudad *</Label>
-                  <Input
+                  <SearchableSelect
                     id="checkout-city"
-                    {...registerDraftText('city', (city) => onDeliveryChange({ city }))}
-                    type="text"
-                    autoComplete="address-level2"
-                    placeholder="Bogotá"
+                    ref={cityField.ref}
+                    value={cityField.value}
+                    options={availableCities}
+                    disabled={availableCities.length === 0}
+                    placeholder={
+                      departmentField.value
+                        ? 'Selecciona ciudad'
+                        : 'Primero selecciona departamento'
+                    }
+                    searchPlaceholder="Buscar ciudad..."
+                    emptyMessage="No encontramos esa ciudad"
+                    onBlur={cityField.onBlur}
+                    onValueChange={(value) => {
+                      cityField.onChange(value);
+                      onDeliveryChange({ city: value });
+                      clearErrors('city');
+                    }}
                     aria-invalid={Boolean(errors.city)}
                     aria-describedby={
                       errors.city ? 'checkout-city-error' : undefined
                     }
-                    className="min-h-[44px] text-base md:text-base"
                   />
                   {errors.city && (
                     <p
@@ -447,49 +509,6 @@ export function CheckoutStepDeliveryCard({
                       className="text-xs font-semibold text-[#BA1A1A]"
                     >
                       {errors.city.message}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <Label htmlFor="checkout-department">Departamento *</Label>
-                  <Select
-                    value={departmentField.value}
-                    onValueChange={(value) => {
-                      departmentField.onChange(value);
-                      onDeliveryChange({ department: value });
-                      clearErrors('department');
-                    }}
-                  >
-                    <SelectTrigger
-                      id="checkout-department"
-                      ref={departmentField.ref}
-                      onBlur={departmentField.onBlur}
-                      aria-invalid={Boolean(errors.department)}
-                      aria-describedby={
-                        errors.department
-                          ? 'checkout-department-error'
-                          : undefined
-                      }
-                      className="min-h-[44px] text-base lg:min-h-[44px]"
-                    >
-                      <SelectValue placeholder="Selecciona departamento" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {COLOMBIA_DEPARTMENTS.map((dept) => (
-                        <SelectItem key={dept} value={dept}>
-                          {dept}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {errors.department && (
-                    <p
-                      id="checkout-department-error"
-                      role="alert"
-                      className="text-xs font-semibold text-[#BA1A1A]"
-                    >
-                      {errors.department.message}
                     </p>
                   )}
                 </div>

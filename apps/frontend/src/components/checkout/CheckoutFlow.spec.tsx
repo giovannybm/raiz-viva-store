@@ -149,17 +149,34 @@ async function fillStep1Form(
     within(dialog).getByLabelText(/dirección de entrega/i),
     'Calle 85 # 12-34, Apto 402',
   );
-  await user.type(within(dialog).getByLabelText(/ciudad/i), 'Bogotá');
 
-  // Open Radix Select for Departamento and choose Cundinamarca
+  // Open searchable Departamento combobox, filter and choose Cundinamarca
   const deptTrigger = within(dialog).getByRole('combobox', {
     name: /departamento/i,
   });
   await user.click(deptTrigger);
-  const cundinamarcaOption = await screen.findByRole('option', {
+  await user.type(
+    within(dialog).getByPlaceholderText(/buscar departamento/i),
+    'cundinamarca',
+  );
+  const cundinamarcaOption = await within(dialog).findByRole('option', {
     name: 'Cundinamarca',
   });
   await user.click(cundinamarcaOption);
+
+  // Open cascading searchable Ciudad combobox, filter (accent-insensitive) and choose Chía
+  const cityTrigger = within(dialog).getByRole('combobox', {
+    name: /ciudad/i,
+  });
+  await user.click(cityTrigger);
+  await user.type(
+    within(dialog).getByPlaceholderText(/buscar ciudad/i),
+    'chia',
+  );
+  const chiaOption = await within(dialog).findByRole('option', {
+    name: 'Chía',
+  });
+  await user.click(chiaOption);
 
   // Fill card via Sandbox quick-fill accordion
   const sandboxTrigger = within(dialog).getByRole('button', {
@@ -347,6 +364,8 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
     await user.keyboard('{Enter}');
     await user.click(await screen.findByRole('option', { name: 'Cundinamarca' }));
     expect(department).not.toHaveAccessibleDescription();
+    await user.click(dialog.getByRole('combobox', { name: /ciudad/i }));
+    await user.click(await dialog.findByRole('option', { name: 'Chía' }));
 
     const postalCode = dialog.getByLabelText(/código postal/i);
     await user.type(postalCode, '1'.repeat(21));
@@ -576,7 +595,7 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
     expect(store.getState().checkout.customer.fullName).toBe(
       'María Camila Rojas',
     );
-    expect(store.getState().checkout.delivery.city).toBe('Bogotá');
+    expect(store.getState().checkout.delivery.city).toBe('Chía');
     expect(firstIdempotencyKey).not.toBeNull();
     expect(isValidUuidV4(firstIdempotencyKey!)).toBe(true);
 
@@ -921,7 +940,9 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
       expect(within(dialog).getByLabelText(/nombre completo/i)).toHaveValue(
         'María Camila Rojas',
       );
-      expect(within(dialog).getByLabelText(/ciudad/i)).toHaveValue('Bogotá');
+      expect(
+        within(dialog).getByRole('combobox', { name: /ciudad/i }),
+      ).toHaveTextContent('Chía');
     },
   );
 
@@ -1123,5 +1144,69 @@ describe('CheckoutModal End-to-End Behavioral Flows', () => {
     expect(storageRaw).not.toContain('4242424242424242');
     expect(storageRaw).not.toContain('4111111111111111');
     expect(storageRaw).not.toContain('123');
+  });
+
+  it('keeps CheckoutModal persistent on outside click and filters cascading Colombia departments and cities', async () => {
+    const user = userEvent.setup();
+    renderCheckoutApp();
+
+    await user.click(
+      screen.getByRole('button', { name: /pagar con tarjeta de crédito/i }),
+    );
+    const dialog = await screen.findByRole('dialog');
+
+    // Clicking outside the modal (on the backdrop overlay) must NOT close it
+    const overlay =
+      document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]') ??
+      document.body;
+    overlay.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    overlay.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    overlay.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    // City combobox is disabled until a department is chosen
+    const cityTrigger = within(dialog).getByRole('combobox', { name: /ciudad/i });
+    expect(cityTrigger).toBeDisabled();
+
+    // Search department without accents ("antioquia") and select Antioquia
+    const deptTrigger = within(dialog).getByRole('combobox', {
+      name: /departamento/i,
+    });
+    await user.click(deptTrigger);
+    await user.type(
+      within(dialog).getByPlaceholderText(/buscar departamento/i),
+      'antioquia',
+    );
+    await user.click(
+      await within(dialog).findByRole('option', { name: 'Antioquia' }),
+    );
+    expect(deptTrigger).toHaveTextContent('Antioquia');
+    expect(cityTrigger).toBeEnabled();
+
+    // Search city without accents ("medellin") and select Medellín
+    await user.click(cityTrigger);
+    await user.type(
+      within(dialog).getByPlaceholderText(/buscar ciudad/i),
+      'medellin',
+    );
+    await user.click(
+      await within(dialog).findByRole('option', { name: 'Medellín' }),
+    );
+    expect(cityTrigger).toHaveTextContent('Medellín');
+
+    // Switching department clears incompatible city and updates city list
+    await user.click(deptTrigger);
+    await user.type(
+      within(dialog).getByPlaceholderText(/buscar departamento/i),
+      'valle',
+    );
+    await user.click(
+      await within(dialog).findByRole('option', { name: 'Valle del Cauca' }),
+    );
+    expect(cityTrigger).toHaveTextContent(/selecciona ciudad/i);
+    await user.click(cityTrigger);
+    expect(
+      await within(dialog).findByRole('option', { name: 'Cali' }),
+    ).toBeInTheDocument();
   });
 });
