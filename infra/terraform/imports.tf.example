@@ -1,0 +1,30 @@
+# Copy to imports.tf (excluded from Git if containing real OCIDs) or run
+# `terraform import` to adopt the existing OCI ARM64 host and Cloudflare resources.
+#
+# Reference CLI commands:
+#   terraform import 'oci_core_vcn.raiz_viva[0]'          ocid1.vcn.oc1...
+#   terraform import 'oci_core_security_list.tunnel_only[0]' ocid1.securitylist.oc1...
+#   terraform import 'oci_core_subnet.k3s_node[0]'        ocid1.subnet.oc1...
+#   terraform import 'oci_core_instance.k3s_arm64[0]'     ocid1.instance.oc1...
+#   terraform import 'cloudflare_zero_trust_tunnel_cloudflared_config.oci_k3s' "<account_id>/<tunnel_id>"
+#
+# Declarative Terraform 1.5+ import blocks:
+# import {
+#   to = oci_core_vcn.raiz_viva[0]
+#   id = "ocid1.vcn.oc1.REPLACE_ME"
+# }
+#
+# import {
+#   to = oci_core_security_list.tunnel_only[0]
+#   id = "ocid1.securitylist.oc1.REPLACE_ME"
+# }
+#
+# import {
+#   to = oci_core_subnet.k3s_node[0]
+#   id = "ocid1.subnet.oc1.REPLACE_ME"
+# }
+#
+# import {
+#   to = oci_core_instance.k3s_arm64[0]
+#   id = "ocid1.instance.oc1.REPLACE_ME"
+# }

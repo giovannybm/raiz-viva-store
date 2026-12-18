@@ -197,7 +197,7 @@ flowchart LR
 
 - **CI:** component-aware build, tests and coverage (`>=80%`), naming hygiene, hardened Trivy scan (`exit-code: 1` on fixable `CRITICAL`), Terraform validation, and Prometheus alert tests in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml).
 - **CD & Promotion PRs:** [the deploy workflow](./.github/workflows/deploy.yml) runs only after `CI` succeeds on `main` (`workflow_run`), rebuilds only changed components, publishes immutable ARM64 `@sha256` digests to GHCR, and opens a GitOps promotion PR against protected `main`. Merging the PR triggers Argo CD sync and binding verification ([`scripts/verify-deployment.sh`](./scripts/verify-deployment.sh)).
-- **Rollback & Recovery:** declarative GitOps revert, emergency `revisionHistoryLimit: 3` rollback, and PostgreSQL backup restore procedures are documented in [the rollback runbook](./docs/runbooks/rollback.md).
+- **Rollback & Recovery:** declarative GitOps revert, full cold-start bootstrap, and RPO/RTO disaster recovery procedures are documented in [`docs/runbooks/rollback.md`](./docs/runbooks/rollback.md), [`docs/runbooks/bootstrap.md`](./docs/runbooks/bootstrap.md), and [`docs/runbooks/disaster-recovery.md`](./docs/runbooks/disaster-recovery.md).
 - **Edge:** [Terraform](./infra/terraform) defines Cloudflare DNS and tunnel routing for the existing OCI host. Public HTTPS goes through Cloudflare; PostgreSQL and the metrics listeners have no public ingress.
 
 ## Observability Architecture

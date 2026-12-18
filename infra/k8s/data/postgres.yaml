@@ -20,6 +20,8 @@ kind: StatefulSet
 metadata:
   name: postgres
   namespace: raiz-viva
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
   labels:
     app.kubernetes.io/name: postgres
     app.kubernetes.io/part-of: raiz-viva
@@ -96,6 +98,8 @@ spec:
   volumeClaimTemplates:
     - metadata:
         name: pgdata
+        annotations:
+          argocd.argoproj.io/sync-options: Prune=false,Delete=false
       spec:
         accessModes:
           - ReadWriteOnce

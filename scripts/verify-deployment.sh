@@ -17,7 +17,7 @@ EXPECTED_REVISION="${EXPECTED_REVISION:-}"
 KUBECTL_BIN="${KUBECTL_BIN:-sudo k3s kubectl}"
 NAMESPACE="${NAMESPACE:-raiz-viva}"
 ARGOCD_NAMESPACE="${ARGOCD_NAMESPACE:-argocd}"
-ARGOCD_APP="${ARGOCD_APP:-raiz-viva}"
+ARGOCD_APP="${ARGOCD_APP:-raiz-viva-app}"
 WAIT_SECONDS="${WAIT_SECONDS:-120}"
 
 while [[ $# -gt 0 ]]; do

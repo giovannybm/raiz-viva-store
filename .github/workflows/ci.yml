@@ -53,7 +53,7 @@ jobs:
           SHARED_RE='^(packages/shared/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.base\.json$|\.github/workflows/ci\.yml$)'
           BACKEND_RE='^(apps/backend/)'
           FRONTEND_RE='^(apps/frontend/)'
-          PROM_RE='^(infra/k8s/prometheus/|\.github/workflows/ci\.yml$)'
+          PROM_RE='^(infra/k8s/observability/prometheus/|\.github/workflows/ci\.yml$)'
           TF_RE='^(infra/terraform/|\.github/workflows/ci\.yml$)'
 
           BACKEND=false
@@ -197,7 +197,7 @@ jobs:
         if: needs.changes.outputs.prometheus == 'true'
         run: >-
           docker run --rm --entrypoint /bin/promtool
-          -v "$PWD/infra/k8s/prometheus:/rules:ro" -w /rules
+          -v "$PWD/infra/k8s/observability/prometheus:/rules:ro" -w /rules
           prom/prometheus:v3.5.1 test rules alerts.test.yaml
       - name: Skip Prometheus rules test when unchanged
         if: needs.changes.outputs.prometheus != 'true'
