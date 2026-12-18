@@ -2,8 +2,8 @@
 
 [![CI](https://github.com/giovannybm/raiz-viva-store/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/giovannybm/raiz-viva-store/actions/workflows/ci.yml)
 [![Deploy](https://github.com/giovannybm/raiz-viva-store/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/giovannybm/raiz-viva-store/actions/workflows/deploy.yml)
-[![Tests](https://img.shields.io/badge/tests-324%2F324%20passed-0B5D47?logo=jest&logoColor=white)](#automated-test-suite--coverage-report)
-[![Backend Coverage](https://img.shields.io/badge/backend%20coverage-95.2%25-0B5D47)](#automated-test-suite--coverage-report)
+[![Tests](https://img.shields.io/badge/tests-326%2F326%20passed-0B5D47?logo=jest&logoColor=white)](#automated-test-suite--coverage-report)
+[![Backend Coverage](https://img.shields.io/badge/backend%20coverage-94.6%25-0B5D47)](#automated-test-suite--coverage-report)
 [![Frontend Coverage](https://img.shields.io/badge/frontend%20coverage-95.1%25-0B5D47)](#automated-test-suite--coverage-report)
 [![HTTP Observatory](https://img.shields.io/badge/HTTP%20Observatory-A%2B%20(135%2F135)-0B5D47)](https://developer.mozilla.org/en-US/observatory/analyze?host=raizviva.giobadillo.dev)
 
@@ -172,12 +172,12 @@ flowchart LR
 
     subgraph OCI["OCI ARM64 · k3s"]
         Tunnel["cloudflared · outbound connector"]
-        Ingress["Traefik"]
-        Argo["Argo CD"]
-        Store["Nginx / React SPA"]
-        API["NestJS API + Prisma migrations"]
-        DB[("PostgreSQL 17 · PVC")]
-        Grafana["Grafana"]
+        Ingress["Traefik (OWASP A+)"]
+        Argo["Argo CD · AppProject raiz-viva\n(data · app · observability)"]
+        Store["Nginx / React SPA (2/2 + PDB)"]
+        API["NestJS API (2/2 + PDB)\n+ PreSync Migrate Job"]
+        DB[("PostgreSQL 17 · 5Gi PVC\n+ Daily Backup CronJob")]
+        Grafana["Grafana (7 Dashboards)"]
         Runtime["k3s / containerd"]
         Tunnel --> Ingress
         Ingress -->|"/"| Store
@@ -185,7 +185,7 @@ flowchart LR
         Ingress --> Grafana
         Ingress --> Argo
         API --> DB
-        Argo -->|"Reconcile manifests"| Runtime
+        Argo -->|"Reconcile 3 GitOps apps"| Runtime
         Runtime --> Store
         Runtime --> API
     end
@@ -204,15 +204,18 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Browser["React / Faro"] -->|"Same-origin /collect"| Alloy["Grafana Alloy"]
-    Alloy --> Loki[("Loki")]
-    Backend["NestJS"] -->|"Structured HTTP and checkout logs"| Loki
-    Backend -->|"Wall-time and retained heap"| Pyro[("Pyroscope")]
-    Prom["Prometheus"] -->|"Scrape internal :9464/metrics"| Backend
+    Browser["React / Faro"] -->|"Same-origin /collect"| Alloy["Grafana Alloy\n(Faro + Pod Logs)"]
+    Backend["NestJS (2/2)"] -->|"Sanitized JSON stdout"| Alloy
+    Alloy --> Loki[("Loki · 3Gi PVC · 7d")]
+    Backend -->|"Wall-time & Heap (per pod)"| Pyro[("Pyroscope · 2Gi PVC · 7d")]
+    Prom["Prometheus · 3Gi PVC · 7d"] -->|"Pod SD :9464/metrics"| Backend
+    Prom -->|"Scrape :9187"| PgExp["postgres-exporter"]
+    Prom -->|"Scrape :12345"| Alloy
+    Prom -->|"Scrape :8082"| ArgoM["Argo CD Metrics"]
     Prom -->|"Scrape over TLS"| Kubelet["kubelet: node, pods and PVC"]
     Prom -->|"Scrape pod state"| State["kube-state-metrics"]
-    Prom --> Rules["Availability, 5xx rate and disk alerts"]
-    Grafana["Grafana · guest viewer"] --> Loki
+    Prom --> Rules["8 Alert Rules (promtool tested)"]
+    Grafana["Grafana · 7 Dashboards · guest viewer"] --> Loki
     Grafana --> Pyro
     Grafana --> Prom
 ```
@@ -277,14 +280,14 @@ After starting, migrating, and seeding the local PostgreSQL 17 database as shown
 
 ### Backend — Jest 30, Supertest, PostgreSQL 17
 
-**25 suites · 237 tests passed**
+**25 suites · 239 tests passed**
 
 | Metric | Measured |
 |--------|---------:|
-| Statements | 95.23% |
-| Branches | 85.67% |
-| Functions | 92.50% |
-| Lines | 96.29% |
+| Statements | 94.57% |
+| Branches | 82.97% |
+| Functions | 92.68% |
+| Lines | 95.54% |
 
 Coverage excludes test files, generated Prisma code (`src/generated/**`), bootstrap (`src/main.ts`), NestJS module wiring (`*.module.ts`), and type-only files (`*.types.ts`).
 
@@ -300,6 +303,20 @@ Coverage excludes test files, generated Prisma code (`src/generated/**`), bootst
 | Lines | 95.05% |
 
 Coverage excludes spec files and test helpers (`src/test/**`), bootstrap (`src/main.tsx`), Vite declarations (`src/vite-env.d.ts`), and copy-owned Radix wrappers (`src/components/ui/**`).
+
+### Verified Operational Evidence (Live OCI ARM64 Cluster)
+
+| Verification | Measured Result |
+|---|---|
+| **Automated Test Suites** | **326 / 326 passed** (25 backend suites + 12 frontend suites, all coverage metrics >82%) |
+| **Frontend Bundle Optimization** | Main entry reduced from **`857.99 kB` (`265.25 kB` gzip)** to **`265.18 kB` (`79.57 kB` gzip)** (`-69%`) via lazy `CheckoutModal` + vendor chunking (0 Vite chunk warnings) |
+| **Concurrent Load Test (`2/2` replicas)** | **200 / 200 HTTP 200 (`0%` errors)**, **`142.7 req/s`**, **`p50 = 41.2 ms`**, **`p95 = 297.5 ms`**, **`p99 = 505.7 ms`** (10 parallel workers) |
+| **Multi-Replica Asset Consistency** | Identical `index.html` SHA-256 (`c033c0fa48cbd85d`) and `HTTP 200` on all `/assets/*` across both `frontend` pods |
+| **Prometheus Pod Discovery & Alerts** | **2/2** individual `backend` pod targets `up`, plus `postgres-exporter`, `alloy`, and `argocd-metrics`; **8/8** `promtool` alert unit tests passing |
+| **Grafana Dashboard Validation** | **7/7** dashboards passing automated CI checks (`scripts/validate-grafana-dashboards.mjs`, zero `A/B/C` fallbacks, informative `noValue` states) |
+| **PostgreSQL Backup & Restore Drill** | Live `pg_dump` (`24.0 KB` custom compressed) restored into `raiz_viva_restore_check` with exact row parity (`10/10` products) |
+| **Security Headers** | MDN HTTP Observatory **A+ (135 / 135)** on `raizviva.giobadillo.dev` |
+| **Architecture Decisions & Runbooks** | [`docs/adr/README.md`](./docs/adr/README.md) · [`docs/runbooks/bootstrap.md`](./docs/runbooks/bootstrap.md) · [`docs/runbooks/rollback.md`](./docs/runbooks/rollback.md) · [`docs/runbooks/disaster-recovery.md`](./docs/runbooks/disaster-recovery.md) |
 
 ### Verified Invariants
 

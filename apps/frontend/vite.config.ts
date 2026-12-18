@@ -13,6 +13,20 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/@grafana/faro')) return 'vendor-faro';
+          if (id.includes('node_modules/@reduxjs') || id.includes('node_modules/react-redux')) return 'vendor-redux';
+          if (id.includes('node_modules/react-hook-form') || id.includes('node_modules/zod') || id.includes('node_modules/@hookform')) return 'vendor-forms';
+          if (id.includes('node_modules/react-router')) return 'vendor-router';
+          if (id.includes('node_modules/radix-ui') || id.includes('node_modules/lucide-react')) return 'vendor-ui';
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

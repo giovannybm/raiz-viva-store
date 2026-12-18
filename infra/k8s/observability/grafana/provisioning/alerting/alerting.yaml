@@ -7,7 +7,7 @@ contactPoints:
       - uid: raiz-viva-webhook-receiver
         type: webhook
         settings:
-          url: ${ALERT_WEBHOOK_URL:-http://127.0.0.1:3000/api/health}
+          url: http://127.0.0.1:3000/api/health
           httpMethod: POST
         disableResolveMessage: false
 
